@@ -42,7 +42,7 @@ type(scope): description
 
 A change is ready for review when:
 
-1. Every band in [docs/SUPPORT.md](docs/SUPPORT.md) still builds.
+1. Every band under `versions/` still builds.
 2. The unit tests of the core pass, and new logic has tests.
 3. The production-JAR smoke test passes on a real dedicated server for every band and loader the change touches (see [docs/TESTING.md](docs/TESTING.md)).
 4. Formatting passes (Spotless).
@@ -70,5 +70,5 @@ Band ids and loaders are listed in `versions/version-matrix.json`. Server instal
 - Formatting with Spotless and palantir-java-format. `.editorconfig` sets UTF-8, LF and 4-space indentation.
 - No wildcard imports, no commented-out code. Comments explain a reason that the code cannot show.
 - Files stay under 500 lines where possible and never exceed 800.
-- Logging goes through the loader's SLF4J logger. No `System.out`, no swallowed exceptions.
+- Mod code logs through the loader's SLF4J logger, with no `System.out` and no swallowed exceptions. The join bot is a standalone tool and prints to the console.
 - No runtime dependency beyond the loader. See ADR-001 in [docs/DECISIONS.md](docs/DECISIONS.md).

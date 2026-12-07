@@ -10,7 +10,7 @@ Context: a server-side mod for Forge, NeoForge and Fabric over several Minecraft
 
 Decision:
 
-- Java 17, 21 or 25 per band; one standalone Gradle project per band and loader under `versions/`; `versions/version-matrix.json` read by the build, smoke and release scripts; a Gradle wrapper per project, and Gradle run on the Java set by `gradleJava` for each project, since ForgeGradle 6 and recent Fabric Loom need different Java versions.
+- Java 17, 21 or 25 per band; one standalone Gradle project per band and loader under `versions/`; `versions/version-matrix.json` read by the build, smoke and release scripts; a Gradle wrapper for the core and for each band, and Gradle run on the Java set by `gradleJava` for each project, since ForgeGradle 6 and recent Fabric Loom need different Java versions.
 - A pure-Java `core/` compiled into every band as a second source folder, with JUnit and Spotless. Loader code only adapts hooks, commands, permissions, config paths and packets, so the logic is tested without Minecraft.
 - No runtime dependency: no Architectury API, no Fabric API, no config library. Libraries Minecraft ships (fastutil, Gson, SLF4J) may be used, and the core compiles against fastutil `compileOnly` for its primitive maps. Mojang names everywhere.
 - Hooks and commands through mixins, the same code on every loader. The command is registered by a mixin at the end of the `Commands` constructor, because Fabric has no command event without Fabric API. Permissions go through the Forge and NeoForge `PermissionAPI` (a loader API, not a dependency); on Fabric, op levels or runtime detection of a permission mod (open question of the SPEC).

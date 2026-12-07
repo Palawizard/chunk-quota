@@ -31,7 +31,7 @@ The loader builds the entrypoint (`ChunkQuotaNeoForge`), which passes the mod ve
 
 ## Planned components
 
-The SPEC requirements map to these parts, added phase by phase:
+The SPEC requirements map to these parts, added as they are implemented:
 
 - Core: rule model and matching (`RULE`), per-chunk tallies keyed by packed chunk longs in fastutil maps (`CNT`), incidents and their hysteresis (`INC`, `ALR-02`), alert cooldown and server-wide cap (`ALR-03`), the alert message model, and the config reader (`CFG`).
 - Bands: hooks on chunk load and unload, block changes in `LevelChunk.setBlockState`, entity add, remove and section changes; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
