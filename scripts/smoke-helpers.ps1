@@ -79,31 +79,39 @@ function Read-RconReply {
 }
 
 function Invoke-Rcon {
-    # Sends one command and returns the server's answer.
+    # Sends one command and returns the server's answer. The listener opens a little after the
+    # "Done" line, so the connection and the login are retried; the command is sent only once.
     param([int]$Port, [string]$Password, [string]$Command, [int]$Retries = 0)
-    for ($attempt = 0; $attempt -le $Retries; $attempt++) {
+    $attempt = 0
+    while ($true) {
         $client = New-Object System.Net.Sockets.TcpClient
         try {
-            try { $client.Connect('127.0.0.1', $Port) }
-            catch {
-                # The listener opens a little after the "Done" line. Only the connection is
-                # retried: a command that was sent is never sent again.
-                if ($attempt -ge $Retries) { throw }
-                Write-Host "  rcon: no connection yet ($($_.Exception.Message)), retrying"
-                Start-Sleep -Seconds 1
-                continue
-            }
+            $client.Connect('127.0.0.1', $Port)
             $stream = $client.GetStream()
             $stream.ReadTimeout = 15000
             Send-RconRequest -Stream $stream -RequestId 1 -Type 3 -Body $Password
-            if ((Read-RconReply -Stream $stream).Id -ne 1) { throw 'RCON authentication failed.' }
-            Send-RconRequest -Stream $stream -RequestId 2 -Type 2 -Body $Command
-            $answer = (Read-RconReply -Stream $stream).Body.Trim()
-            Write-Host "  rcon> $Command -> $answer"
-            return $answer
-        } finally {
+            $loginId = (Read-RconReply -Stream $stream).Id
+            break
+        } catch {
             $client.Dispose()
+            $attempt++
+            if ($attempt -gt $Retries) {
+                throw "RCON on port ${Port}: no login after $attempt attempt(s): $($_.Exception.Message)"
+            }
+            if ($attempt -eq 1) { Write-Host "  rcon: waiting for the listener on port $Port" }
+            Start-Sleep -Seconds 1
         }
+    }
+    try {
+        if ($loginId -ne 1) { throw 'wrong password.' }
+        Send-RconRequest -Stream $stream -RequestId 2 -Type 2 -Body $Command
+        $answer = (Read-RconReply -Stream $stream).Body.Trim()
+        Write-Host "  rcon> $Command -> $answer"
+        return $answer
+    } catch {
+        throw "RCON '$Command' on port ${Port} failed: $($_.Exception.Message)"
+    } finally {
+        $client.Dispose()
     }
 }
 
