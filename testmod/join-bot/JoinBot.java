@@ -233,14 +233,22 @@ public final class JoinBot {
             System.err.println("--port, --name and a known --protocol (763, 767 or 777) are required.");
             System.exit(EXIT_USAGE);
         }
-        JoinBot bot = new JoinBot(
-                profile,
-                options.getOrDefault("host", "127.0.0.1"),
-                Integer.parseInt(options.get("port")),
-                options.get("name"),
-                Integer.parseInt(options.getOrDefault("view-distance", "8")),
-                Long.parseLong(options.getOrDefault("stay-seconds", "5")),
-                Long.parseLong(options.getOrDefault("timeout-seconds", "120")));
+        JoinBot bot;
+        try {
+            bot = new JoinBot(
+                    profile,
+                    options.getOrDefault("host", "127.0.0.1"),
+                    Integer.parseInt(options.get("port")),
+                    options.get("name"),
+                    Integer.parseInt(options.getOrDefault("view-distance", "8")),
+                    Long.parseLong(options.getOrDefault("stay-seconds", "5")),
+                    Long.parseLong(options.getOrDefault("timeout-seconds", "120")));
+        } catch (NumberFormatException e) {
+            System.err.println(
+                    "--port, --view-distance, --stay-seconds and --timeout-seconds take numbers: " + e.getMessage());
+            System.exit(EXIT_USAGE);
+            return;
+        }
         System.exit(bot.run());
     }
 
@@ -282,7 +290,14 @@ public final class JoinBot {
                 }
                 socket.setSoTimeout(30_000);
                 byte[] packet = readPacket(first);
-                Integer result = handle(new DataInputStream(new ByteArrayInputStream(packet)));
+                Integer result;
+                try {
+                    result = handle(new DataInputStream(new ByteArrayInputStream(packet)));
+                } catch (EOFException e) {
+                    // The packet is already in memory: running past its end is a decoding error of
+                    // this client, not the server closing the connection.
+                    throw new IOException("truncated " + packet.length + "-byte packet in phase " + phase, e);
+                }
                 if (result != null) {
                     return result;
                 }
@@ -643,7 +658,15 @@ public final class JoinBot {
     }
 
     private static long skip(DataInputStream input, long bytes) throws IOException {
-        input.readNBytes((int) bytes);
+        readExactly(input, (int) bytes);
+        return bytes;
+    }
+
+    private static byte[] readExactly(DataInputStream input, int length) throws IOException {
+        byte[] bytes = input.readNBytes(length);
+        if (bytes.length < length) {
+            throw new EOFException();
+        }
         return bytes;
     }
 
@@ -652,7 +675,7 @@ public final class JoinBot {
         if (length < 0 || length > MAX_PACKET) {
             throw new IOException("bad string length " + length);
         }
-        return new String(input.readNBytes(length), StandardCharsets.UTF_8);
+        return new String(readExactly(input, length), StandardCharsets.UTF_8);
     }
 
     private static int readVarInt(InputStream input) throws IOException {
