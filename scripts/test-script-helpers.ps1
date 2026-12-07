@@ -28,6 +28,8 @@ try {
     else { $capture = Invoke-NativeCapture -FilePath 'sh' -Arguments @('-c', 'echo out; echo err >&2; exit 3') }
     Assert-That ($capture.Code -eq 3) 'Invoke-NativeCapture returns the exit code'
     Assert-That (($capture.Output -match 'out') -and ($capture.Output -match 'err')) 'Invoke-NativeCapture keeps stdout and stderr'
+    # CI shells end with 'exit $LASTEXITCODE': the 3 above must not become the script's result.
+    $global:LASTEXITCODE = 0
 
     $refused = $false
     try { Assert-BandSelection -OnlyBands @('nope') } catch { $refused = $true }
