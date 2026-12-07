@@ -1,0 +1,28 @@
+# Testing
+
+## Layers
+
+| Layer | Covers | Runs |
+|---|---|---|
+| Unit tests (JUnit 6) | Pure logic in the core: rules, counters, incidents, alert text model, config | Every pull request |
+| Production-JAR smoke test | The packaged JAR on a real dedicated server for each band and loader, driven over RCON | Every band on every pull request and every push to `dev` or `main` |
+| Headless join client | `testmod/join-bot/JoinBot.java`: a vanilla client without the mod, for the checks that need a player | Started by the smoke test, never published |
+
+The smoke test (`scripts/prod-smoke.ps1`) installs the loader's real dedicated server in `build/prod-smoke`, drops the release JAR into `mods`, boots the server with RCON on, waits for the mod's loaded line, runs the scenarios of `scripts/smoke-scenarios.ps1`, stops the server and checks that it stopped cleanly with no error or warning about the mod. Dev runs (`runServer`) are not a release gate.
+
+## Scenarios
+
+| Scenario | Check |
+|---|---|
+| Loaded | The log has `[chunkquota] loaded on <loader>, band <band>` |
+| Command | RCON `chunkquota` answers `Chunk Quota <version>` |
+| Vanilla client | The join client logs in, is kicked over RCON and reports the kick reason |
+
+`scripts/check-release-artifacts.ps1` then checks each release JAR: loader metadata with the version and Minecraft range expanded, the mixin config, the core classes and the loader entrypoint present, no test class and no file from `testmod/`.
+
+## Rules
+
+- Every bug fix comes with a test that fails without the fix.
+- Tests use temporary directories and never touch a real user directory.
+- The smoke test closes the server and the join client it starts, even when a scenario fails.
+- Smoke runs longer than five minutes run in the background.
