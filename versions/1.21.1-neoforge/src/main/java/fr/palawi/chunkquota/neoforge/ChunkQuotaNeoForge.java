@@ -1,0 +1,18 @@
+package fr.palawi.chunkquota.neoforge;
+
+import fr.palawi.chunkquota.core.ModInfo;
+import fr.palawi.chunkquota.mc.ChunkQuotaMod;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+@Mod(ModInfo.MOD_ID)
+public final class ChunkQuotaNeoForge {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ModInfo.MOD_ID);
+
+    public ChunkQuotaNeoForge(ModContainer container) {
+        ChunkQuotaMod.init(container.getModInfo().getVersion().toString());
+        LOGGER.info(ModInfo.loadedLine("neoforge", "1.21-1.21.4"));
+    }
+}
