@@ -24,7 +24,7 @@ import java.util.zip.Inflater;
  * teleport and then every second, prints the system messages it receives, and reports how the join
  * ended. It never ships in a mod JAR.
  * Packet ids and layouts come from each version's decompiled sources and data reports (see the
- * profiles below and docs/TESTING.md).
+ * profiles below).
  *
  * <p>Run with any JDK 17 or later: {@code java JoinBot.java --port 25566 --protocol 763 --name Bot}.
  * Exit codes: 0 joined and stayed, 2 usage error, 3 disconnected by the server, 4 network error
