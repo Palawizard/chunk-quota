@@ -5,10 +5,10 @@
 | Layer | Covers | Runs |
 |---|---|---|
 | Unit tests (JUnit 6) | Pure logic in the core: rules, counters, incidents, alert text model, config | Every pull request |
-| Production-JAR smoke test | The packaged JAR on a real dedicated server for each band and loader, driven over RCON | Every band on every pull request and every push to `dev` or `main` |
+| Production-JAR smoke test | The packaged JAR on a real dedicated server for each band and loader, driven over RCON | Every band on every pull request (a push to `dev` or `main` only builds) |
 | Headless join client | `testmod/join-bot/JoinBot.java`: a vanilla client without the mod, for the checks that need a player | Started by the smoke test, never published |
 
-The smoke test (`scripts/prod-smoke.ps1`) installs the loader's real dedicated server in `build/prod-smoke`, drops the release JAR into `mods`, boots the server with RCON on, waits for the mod's loaded line, runs the scenarios of `scripts/smoke-scenarios.ps1`, stops the server and checks that it stopped cleanly with no error or warning about the mod. Dev runs (`runServer`) are not a release gate.
+The smoke test (`scripts/prod-smoke.ps1`) installs the loader's real dedicated server in `build/prod-smoke`, drops the release JAR into `mods`, boots the server with RCON on, waits for the mod's loaded line, runs the scenarios of `scripts/smoke-scenarios.ps1`, stops the server and checks that it stopped cleanly, with no warning or error from the mod's logger or about the mod's resources. The server listens on 127.0.0.1 only. Dev runs (`runServer`) are not a release gate.
 
 ## Scenarios
 

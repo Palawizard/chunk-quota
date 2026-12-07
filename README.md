@@ -8,11 +8,11 @@
 
 In development. There is no release yet: the current build only loads and answers `/chunkquota` with its version.
 
-## What it does
+## What it will do
 
-Farms and builds that pile hundreds of animals, hoppers or spawners into one chunk slow a server down. Chunk Quota counts entities and blocks per chunk against limits you set, and tells staff when a chunk goes over one, with the coordinates and a button that teleports them there.
+Farms and builds that pile hundreds of animals, hoppers or spawners into one chunk slow a server down. Chunk Quota will count entities and blocks per chunk against limits you set, and tell staff when a chunk goes over one, with the coordinates and a button that teleports them there.
 
-By default it only reports. Refusing new mobs, refusing blocks placed by players, or removing the excess are separate actions that stay off until you turn them on in the config. Removed entities and broken blocks always drop what they carry.
+By default it will only report. Refusing new mobs, refusing blocks placed by players, or removing the excess are separate actions that stay off until you turn them on in the config. Removed entities and broken blocks always drop what they carry.
 
 - Limits on entity types, entity tags, mob categories, blocks, block tags and every block with a block entity.
 - Named, tamed and leashed entities are never counted or removed.
@@ -22,6 +22,8 @@ By default it only reports. Refusing new mobs, refusing blocks placed by players
 The planned behaviour is in [docs/SPEC.md](docs/SPEC.md).
 
 ## Installation
+
+Once a release is out:
 
 1. Download the JAR that matches your Minecraft version and loader (see [docs/SUPPORT.md](docs/SUPPORT.md)).
 2. Put it in the server's `mods` folder.

@@ -1,5 +1,5 @@
 {
-  "policy": "Each band compiles against the newest Minecraft patch in its range. A band's metadata only declares the patches that passed the production-JAR smoke test, so declaredRange starts at the compile target and grows toward bandRange as patches are smoke tested. Loader versions live in each band's gradle.properties.",
+  "policy": "Each band compiles against one Minecraft patch in its range. A band's metadata only declares the patches that passed the production-JAR smoke test, so declaredRange starts at the compile target and grows toward bandRange as patches are smoke tested. Loader versions live in each band's gradle.properties.",
   "gradleJavaPolicy": "gradleJava is the Java version Gradle itself runs on for each project, as opposed to java, the release the band compiles for. The core runs on 21; the NeoForge bands use Gradle 9.x on Java 25. ForgeGradle 6 bands (Gradle 8.14) will run on Java 21, since Gradle 8.14 runs on Java 24 at most.",
   "core": { "path": "core", "gradleJava": 21 },
   "bands": [
