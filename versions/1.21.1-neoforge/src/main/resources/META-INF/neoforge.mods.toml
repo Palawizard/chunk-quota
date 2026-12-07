@@ -10,8 +10,6 @@ authors = "${mod_authors}"
 description = '''
 ${mod_description}
 '''
-# Server-side only: clients without the mod join, and the server list does not flag them.
-displayTest = "IGNORE_SERVER_VERSION"
 
 [[mixins]]
 config = "chunkquota.mixins.json"
