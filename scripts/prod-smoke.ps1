@@ -70,8 +70,9 @@ function Install-InstallerServer {
     $log = Join-Path $serverDir 'install.log'
     # The installer writes its own log next to the current directory, so run it from the server folder.
     Push-Location -LiteralPath $serverDir
-    try { & $JavaExe '-jar' $installer '--installServer' $serverDir *> $log } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0) { throw "installServer failed, see $log." }
+    try { $run = Invoke-NativeCapture -FilePath $JavaExe -Arguments @('-jar', $installer, '--installServer', $serverDir) } finally { Pop-Location }
+    Set-Content -LiteralPath $log -Value $run.Output -Encoding utf8
+    if ($run.Code -ne 0) { throw "installServer failed, see $log." }
 }
 
 function Get-InstallerLaunchArgs {
@@ -104,6 +105,8 @@ function Write-ServerConfig {
         'simulation-distance=4'
         'spawn-protection=0'
         'level-name=smokeworld'
+        # Only this machine can join the offline-mode server or reach RCON, whose password is public.
+        'server-ip=127.0.0.1'
         # The join client stands in the air after a teleport; without this the server kicks it.
         'allow-flight=true'
     ) + @(Get-SmokeServerProperties))
@@ -240,9 +243,9 @@ function Invoke-Server {
     if (-not $loadedLine) { throw "$BandId/$Loader started, but the log has no '$expectedLine' line." }
     if (-not $stopSent) { throw "$BandId/$Loader could not be stopped over RCON." }
     if ($log -notmatch 'Stopping (the )?server') { throw "$BandId/$Loader did not log a clean shutdown." }
-    # Forge reads the mod's pack.mcmeta for the mod's resources and warns when it is missing or not valid.
-    $packProblem = @($log -split "`r?`n" | Where-Object { $_ -match "/(WARN|ERROR)\].*mod:$modId" }) | Select-Object -First 1
-    if ($packProblem) { throw "$BandId/$Loader warned about the mod's resources: $($packProblem.Trim())" }
+    # The mod's own logger, and the loader warning about the mod's resources (pack.mcmeta).
+    $modProblem = @($log -split "`r?`n" | Where-Object { $_ -match "/(WARN|ERROR)\].*(\[$modId/|mod:$modId)" }) | Select-Object -First 1
+    if ($modProblem) { throw "$BandId/$Loader logged a warning or an error about the mod: $($modProblem.Trim())" }
     if ($scenarioError) { throw "$BandId/$Loader, $Boot`: $($scenarioError.Exception.Message)" }
     Write-Host "  log: $($loadedLine.Trim())"
     return $log
