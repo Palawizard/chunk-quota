@@ -1,0 +1,3 @@
+// Formatting check of the dev-only test tools, run with the core's wrapper:
+// core/gradlew -p testmod spotlessCheck. Nothing here ships in a mod JAR.
+rootProject.name = 'chunk-quota-testmod'
