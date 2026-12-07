@@ -213,6 +213,7 @@ function Invoke-Server {
     $scenarioDone = $false
     $scenarioError = $null
     $killed = $false
+    $killError = $null
     $script:serverProcess = $process
     try {
         while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
@@ -230,7 +231,7 @@ function Invoke-Server {
                 catch {
                     $rconFailures++
                     $lastRconError = $_.Exception.Message
-                    if ($rconFailures -gt 30) { throw "RCON stop failed: $lastRconError" }
+                    if ($rconFailures -gt 30) { break }
                 }
             }
             if ($stopSent) { break }
@@ -245,14 +246,17 @@ function Invoke-Server {
             catch {
                 # Windows PowerShell 5.1 has no Kill(bool). taskkill fails when the server exits first,
                 # and under 'Stop' its stderr would become an error that hides the original one.
-                & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $process.Id /T /F 2>&1 | Out-Null }
+                $killError = & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $process.Id /T /F 2>&1 | Out-String }
             }
-            $process.WaitForExit(30000) | Out-Null
+            if (-not $process.WaitForExit(30000)) {
+                $killError = "server process $($process.Id) is still running after being killed, stop it before the next run. $killError"
+            } else { $killError = $null }
         }
     }
 
     $log = Get-ServerLog
     $problems = New-Object System.Collections.Generic.List[string]
+    if ($killError) { $problems.Add($killError.Trim()) }
     if ($scenarioError) {
         $problems.Add("scenario failed: $($scenarioError.Exception.Message)$($scenarioError.InvocationInfo.PositionMessage)")
     }
