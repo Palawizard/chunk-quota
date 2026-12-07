@@ -39,8 +39,8 @@ function Wait-ServerLog {
 function Stop-ProcessTree {
     param([System.Diagnostics.Process]$Process)
     if ($Process.HasExited) { return }
-    try { $Process.Kill() } catch { Write-Host "  could not kill process $($Process.Id)" }
-    $Process.WaitForExit(30000) | Out-Null
+    try { $Process.Kill() } catch { Write-Host "  could not kill process $($Process.Id): $($_.Exception.Message)" }
+    if (-not $Process.WaitForExit(30000)) { throw "Process $($Process.Id) is still running after being killed." }
 }
 
 function Read-RconBytes {
@@ -126,7 +126,10 @@ function Start-JoinBotProcess {
         PassThru               = $true
     }
     if ($OnWindows) { $startArgs.WindowStyle = 'Hidden' }
-    return Start-Process @startArgs
+    $process = Start-Process @startArgs
+    # Windows PowerShell 5.1 only keeps the exit code of a process whose handle was read.
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { $null = $process.Handle }
+    return $process
 }
 
 function Assert-JoinBotLeft {
@@ -139,7 +142,9 @@ function Assert-JoinBotLeft {
     $Process.WaitForExit()
     $text = Get-JoinBotLog $WorkDir $Name
     if ($text -notmatch 'joined the world' -or $text -notmatch 'left after staying') {
-        throw "The join bot $Name did not join and leave normally: $text"
+        $errPath = Join-Path $WorkDir "bot-$Name.err.log"
+        $errors = (Get-Content -LiteralPath $errPath -Tail 20 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
+        throw "The join bot $Name did not join and leave normally (exit code $($Process.ExitCode)): $text$([Environment]::NewLine)$errors"
     }
 }
 

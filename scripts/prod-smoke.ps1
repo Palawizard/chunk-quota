@@ -14,9 +14,9 @@ param(
 
 # Production smoke test: install the loader's real dedicated server for one band, drop
 # the packaged JAR into mods/, boot the server, check that the mod logged its loaded
-# line, run the scenarios of scripts/smoke-scenarios.ps1 over several boots of the same
-# world, stop the server over RCON and check that it shut down cleanly each time. This
-# tests the file players install, not a dev run (gradlew runServer).
+# line, run the scenarios of scripts/smoke-scenarios.ps1, stop the server over RCON and
+# check that it saved the world and exited with code 0. This tests the file players
+# install, not a dev run (gradlew runServer).
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'smoke-helpers.ps1')
@@ -202,13 +202,17 @@ function Invoke-Server {
     }
     if ($OnWindows) { $startArgs.WindowStyle = 'Hidden' }
     $process = Start-Process @startArgs
+    # Windows PowerShell 5.1 only keeps the exit code of a process whose handle was read.
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { $null = $process.Handle }
 
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $started = $false
     $stopSent = $false
     $rconFailures = 0
+    $lastRconError = $null
     $scenarioDone = $false
     $scenarioError = $null
+    $killed = $false
     $script:serverProcess = $process
     try {
         while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
@@ -223,30 +227,63 @@ function Invoke-Server {
             if ($started -and -not $stopSent) {
                 # The RCON listener can open a little after the "Done" line.
                 try { Stop-ServerWithRcon; $stopSent = $true }
-                catch { $rconFailures++; if ($rconFailures -gt 30) { throw "RCON stop failed: $($_.Exception.Message)" } }
+                catch {
+                    $rconFailures++
+                    $lastRconError = $_.Exception.Message
+                    if ($rconFailures -gt 30) { throw "RCON stop failed: $lastRconError" }
+                }
             }
+            if ($stopSent) { break }
             Start-Sleep -Seconds 1
         }
         if ($stopSent -and -not $process.HasExited) { $process.WaitForExit(60000) | Out-Null }
     } finally {
         if (-not $process.HasExited) {
+            $killed = $true
             Write-Host '  server still running, killing it'
-            try { $process.Kill($true) } catch { & taskkill.exe /PID $process.Id /T /F 2>$null | Out-Null }
+            try { $process.Kill($true) }
+            catch {
+                # Windows PowerShell 5.1 has no Kill(bool). taskkill fails when the server exits first,
+                # and under 'Stop' its stderr would become an error that hides the original one.
+                & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $process.Id /T /F 2>&1 | Out-Null }
+            }
             $process.WaitForExit(30000) | Out-Null
         }
     }
 
     $log = Get-ServerLog
-    $tail = (Get-Content -LiteralPath $stderr -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
-    if (-not $started) { throw "$BandId/$Loader never reached 'Done! For help'.$([Environment]::NewLine)$tail" }
-    $loadedLine = ($log -split "`r?`n" | Where-Object { $_.Contains($expectedLine) } | Select-Object -First 1)
-    if (-not $loadedLine) { throw "$BandId/$Loader started, but the log has no '$expectedLine' line." }
-    if (-not $stopSent) { throw "$BandId/$Loader could not be stopped over RCON." }
-    if ($log -notmatch 'Stopping (the )?server') { throw "$BandId/$Loader did not log a clean shutdown." }
-    # The mod's own logger, and the loader warning about the mod's resources (pack.mcmeta).
-    $modProblem = @($log -split "`r?`n" | Where-Object { $_ -match "/(WARN|ERROR)\].*(\[$modId/|mod:$modId)" }) | Select-Object -First 1
-    if ($modProblem) { throw "$BandId/$Loader logged a warning or an error about the mod: $($modProblem.Trim())" }
-    if ($scenarioError) { throw "$BandId/$Loader, $Boot`: $($scenarioError.Exception.Message)" }
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($scenarioError) {
+        $problems.Add("scenario failed: $($scenarioError.Exception.Message)$($scenarioError.InvocationInfo.PositionMessage)")
+    }
+    if (-not $started) {
+        $state = "it exited with code $($process.ExitCode)"
+        if ($killed) { $state = "it was still starting after $TimeoutMinutes min" }
+        $problems.Add("never reached 'Done! For help': $state.")
+        $stdoutTail = (Get-Content -LiteralPath $stdout -Tail 40 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
+        $stderrTail = (Get-Content -LiteralPath $stderr -Tail 20 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
+        $problems.Add("end of the server output:$([Environment]::NewLine)$stdoutTail$([Environment]::NewLine)$stderrTail")
+    } else {
+        $loadedLine = ($log -split "`r?`n" | Where-Object { $_.Contains($expectedLine) } | Select-Object -First 1)
+        if (-not $loadedLine) { $problems.Add("the log has no '$expectedLine' line.") }
+        if (-not $stopSent) {
+            $problems.Add("it could not be stopped over RCON: $lastRconError")
+        } elseif ($killed) {
+            $problems.Add('it did not exit within 60 s of the stop command and was killed.')
+        } elseif ($process.ExitCode -ne 0) {
+            $problems.Add("it exited with code $($process.ExitCode) after the stop command.")
+        }
+        if ($log -notmatch 'All dimensions are saved') { $problems.Add('it did not finish saving the world on shutdown.') }
+        # The mod's own logger, the loader warning about the mod's resources (pack.mcmeta), and
+        # Mixin messages about the mod's mixin config or refmap.
+        $modPattern = "/(WARN|ERROR)\].*(\[$modId/|mod:$modId|$modId\.(mixins|refmap)\.json)"
+        $modProblem = @($log -split "`r?`n" | Where-Object { $_ -match $modPattern }) | Select-Object -First 1
+        if ($modProblem) { $problems.Add("it logged a warning or an error about the mod: $($modProblem.Trim())") }
+    }
+    if ($problems.Count -gt 0) {
+        $nl = [Environment]::NewLine
+        throw "$BandId/$Loader, $Boot`:$nl- $($problems -join "$nl- ")$($nl)Server files: $serverDir"
+    }
     Write-Host "  log: $($loadedLine.Trim())"
     return $log
 }
