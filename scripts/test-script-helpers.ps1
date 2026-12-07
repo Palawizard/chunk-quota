@@ -8,6 +8,11 @@ function Assert-That {
     if ($Condition) { Write-Host "ok   $Name" } else { Write-Host "FAIL $Name" -ForegroundColor Red; $script:failures++ }
 }
 
+function Get-ErrorMessage {
+    param([scriptblock]$Script)
+    try { & $Script; return $null } catch { return $_.Exception.Message }
+}
+
 $dir = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Path $dir | Out-Null
 try {
@@ -31,9 +36,10 @@ try {
     # CI shells end with 'exit $LASTEXITCODE': the 3 above must not become the script's result.
     $global:LASTEXITCODE = 0
 
-    $refused = $false
-    try { Assert-BandSelection -OnlyBands @('nope') } catch { $refused = $true }
-    Assert-That $refused 'Assert-BandSelection refuses an unknown band'
+    $firstBand = @((Get-VersionMatrix).bands)[0].id
+    Assert-That ($null -eq (Get-ErrorMessage { Assert-BandSelection })) 'Assert-BandSelection accepts no filter'
+    Assert-That ((Get-ErrorMessage { Assert-BandSelection -OnlyBands @('nope') }) -like 'Unknown band*') 'Assert-BandSelection refuses an unknown band'
+    Assert-That ((Get-ErrorMessage { Assert-BandSelection -OnlyBands @($firstBand) -OnlyLoaders @('fabric') }) -like 'No band and loader match*') 'Assert-BandSelection refuses a filter that selects nothing'
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force
 }
