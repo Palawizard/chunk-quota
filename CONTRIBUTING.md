@@ -1,6 +1,6 @@
 # Contributing to Chunk Quota
 
-Thanks for your interest. This file covers branches, commits, pull requests and the checks a change must pass. The behaviour contract is in [docs/SPEC.md](docs/SPEC.md) and the code layout in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+This file covers branches, commits, pull requests and the checks a change must pass. The behaviour contract is in [docs/SPEC.md](docs/SPEC.md) and the code layout in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Language
 
