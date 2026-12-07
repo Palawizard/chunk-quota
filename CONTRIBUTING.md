@@ -59,6 +59,7 @@ The scripts run on PowerShell 7 (`pwsh`, Windows, Linux or macOS) and on Windows
 ./scripts/prod-smoke-all.ps1 -SkipBuild                          every band and loader on a real server
 ./scripts/check-release-artifacts.ps1 -SkipBuild                 contents of the built JARs
 ./scripts/check-powershell-compat.ps1                            the scripts parse on Windows PowerShell 5.1
+./scripts/test-script-helpers.ps1                               helpers that behave differently on 5.1 and 7
 ./scripts/check-commit-messages.ps1 -Range origin/dev..HEAD      commit messages of the branch
 ```
 
