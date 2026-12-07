@@ -12,6 +12,7 @@ param(
 # and that no metadata placeholder was left unexpanded.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+Assert-BandSelection -OnlyBands $OnlyBands
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $modProps = Get-ModProperties
@@ -50,7 +51,9 @@ function Get-EntrypointClass {
 
 function Read-ZipText {
     param([System.IO.Compression.ZipArchive]$Zip, [string]$Entry)
-    $reader = New-Object System.IO.StreamReader($Zip.GetEntry($Entry).Open())
+    $zipEntry = $Zip.GetEntry($Entry)
+    if (-not $zipEntry) { throw "the JAR has no $Entry." }
+    $reader = New-Object System.IO.StreamReader($zipEntry.Open())
     try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
 }
 

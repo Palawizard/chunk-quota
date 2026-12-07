@@ -14,6 +14,7 @@ param(
 # instead of restarting, and any change to one of them is tested again.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+Assert-BandSelection -OnlyBands $OnlyBands -OnlyLoaders $OnlyLoaders
 
 $bandScript = Join-Path $PSScriptRoot 'prod-smoke.ps1'
 $resultsPath = Join-Path $ProjectRoot 'build/prod-smoke/results.json'
@@ -21,7 +22,10 @@ $modVersion = (Get-ModProperties)['mod_version']
 
 $prior = @{}
 if ((Test-Path -LiteralPath $resultsPath) -and -not $Fresh) {
-    foreach ($r in @(Get-Content -LiteralPath $resultsPath -Raw | ConvertFrom-Json)) {
+    # Windows PowerShell 5.1 passes a parsed JSON array down the pipeline as one object, so the
+    # array is stored first and then enumerated.
+    $priorResults = Get-Content -LiteralPath $resultsPath -Raw | ConvertFrom-Json
+    foreach ($r in $priorResults) {
         if ($r.Status -eq 'PASS' -and $r.SmokeKey) { $prior["$($r.Band)/$($r.Loader)"] = $r.SmokeKey }
     }
 }
@@ -69,7 +73,7 @@ foreach ($band in (Get-VersionMatrix).bands) {
             & $bandScript @smokeArgs
             Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey (Get-SmokeKey $loader)
         } catch {
-            Add-Result -Band $band.id -Loader $loaderName -Status 'FAIL' -Detail $_.Exception.Message
+            Add-Result -Band $band.id -Loader $loaderName -Status 'FAIL' -Detail "$($_.Exception.Message)$($_.InvocationInfo.PositionMessage)"
         }
     }
 }

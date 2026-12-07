@@ -14,6 +14,23 @@ function Get-LoaderNames {
     @('forge', 'fabric', 'neoforge') | Where-Object { $Band.loaders.$_ }
 }
 
+function Assert-BandSelection {
+    # A filter that matches nothing would check nothing and still report success.
+    param([string[]]$OnlyBands, [string[]]$OnlyLoaders)
+    $bands = @((Get-VersionMatrix).bands)
+    foreach ($id in $OnlyBands) {
+        if (-not ($bands | Where-Object { $_.id -eq $id })) {
+            throw "Unknown band '$id'. Bands: $(@($bands | ForEach-Object { $_.id }) -join ', ')."
+        }
+    }
+    $selected = @($bands | Where-Object { -not $OnlyBands -or $_.id -in $OnlyBands } | ForEach-Object {
+            Get-LoaderNames $_ | Where-Object { -not $OnlyLoaders -or $_ -in $OnlyLoaders }
+        })
+    if ($selected.Count -eq 0) {
+        throw "No band and loader match -OnlyBands '$($OnlyBands -join ',')' and -OnlyLoaders '$($OnlyLoaders -join ',')'."
+    }
+}
+
 function Read-Properties {
     param([string]$Path)
     $result = @{}
