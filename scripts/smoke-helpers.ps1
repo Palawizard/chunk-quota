@@ -84,7 +84,15 @@ function Invoke-Rcon {
     for ($attempt = 0; $attempt -le $Retries; $attempt++) {
         $client = New-Object System.Net.Sockets.TcpClient
         try {
-            $client.Connect('127.0.0.1', $Port)
+            try { $client.Connect('127.0.0.1', $Port) }
+            catch {
+                # The listener opens a little after the "Done" line. Only the connection is
+                # retried: a command that was sent is never sent again.
+                if ($attempt -ge $Retries) { throw }
+                Write-Host "  rcon: no connection yet ($($_.Exception.Message)), retrying"
+                Start-Sleep -Seconds 1
+                continue
+            }
             $stream = $client.GetStream()
             $stream.ReadTimeout = 15000
             Send-RconRequest -Stream $stream -RequestId 1 -Type 3 -Body $Password
@@ -93,9 +101,6 @@ function Invoke-Rcon {
             $answer = (Read-RconReply -Stream $stream).Body.Trim()
             Write-Host "  rcon> $Command -> $answer"
             return $answer
-        } catch {
-            if ($attempt -ge $Retries) { throw }
-            Start-Sleep -Seconds 1
         } finally {
             $client.Dispose()
         }
