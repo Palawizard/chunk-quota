@@ -44,10 +44,9 @@ function Get-InputHash {
 }
 
 function Get-SmokeKey {
-    param([object]$LoaderConfig, [string]$InputHash)
-    $jar = Join-Path (Get-BandDirectory $LoaderConfig) "build/libs/$($LoaderConfig.artifact)-$modVersion.jar"
-    if (-not (Test-Path -LiteralPath $jar)) { return $null }
-    return "$((Get-FileHash -LiteralPath $jar -Algorithm SHA256).Hash)-$InputHash"
+    param([string]$Jar, [string]$InputHash)
+    if (-not (Test-Path -LiteralPath $Jar)) { return $null }
+    return "$((Get-FileHash -LiteralPath $Jar -Algorithm SHA256).Hash)-$InputHash"
 }
 
 foreach ($band in (Get-VersionMatrix).bands) {
@@ -58,8 +57,12 @@ foreach ($band in (Get-VersionMatrix).bands) {
         $key = "$($band.id)/$loaderName"
 
         $inputHash = Get-InputHash $loader
+        $jarName = "$($loader.artifact)-$modVersion.jar"
+        # A PASS is recorded for the copy the server loaded, not for build/libs, which a build
+        # can replace while the smoke test runs.
+        $testedJar = Join-Path $ProjectRoot "build/prod-smoke/$($band.id)-$loaderName/mods/$jarName"
         if ($SkipBuild -and -not $Fresh) {
-            $smokeKey = Get-SmokeKey $loader $inputHash
+            $smokeKey = Get-SmokeKey (Join-Path (Get-BandDirectory $loader) "build/libs/$jarName") $inputHash
             if ($smokeKey -and $prior[$key] -eq $smokeKey) {
                 Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'same JAR and scripts passed in a previous run' -SmokeKey $smokeKey
                 continue
@@ -71,7 +74,7 @@ foreach ($band in (Get-VersionMatrix).bands) {
         if ($Fresh) { $smokeArgs.Fresh = $true }
         try {
             & $bandScript @smokeArgs
-            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey (Get-SmokeKey $loader $inputHash)
+            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey (Get-SmokeKey $testedJar $inputHash)
         } catch {
             Add-Result -Band $band.id -Loader $loaderName -Status 'FAIL' -Detail "$($_.Exception.Message)$($_.InvocationInfo.PositionMessage)"
         }
