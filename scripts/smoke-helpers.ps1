@@ -129,16 +129,17 @@ function Start-JoinBotProcess {
     return Start-Process @startArgs
 }
 
-function Assert-JoinBotKicked {
-    # After an RCON kick the client must log the server's disconnect with its reason, even when a
-    # position report failed on the closed connection first.
-    param([System.Diagnostics.Process]$Process, [string]$WorkDir, [string]$Name, [string]$Reason)
-    if (-not $Process.WaitForExit(30000)) { throw "The join bot $Name did not exit within 30 s of its kick." }
+function Assert-JoinBotLeft {
+    # The client leaves by itself after its stay. A kick is not used to end the join: when the
+    # server closes a connection with unread client packets, Windows can drop the disconnect
+    # packet before the client reads it.
+    param([System.Diagnostics.Process]$Process, [string]$WorkDir, [string]$Name, [int]$Seconds)
+    if (-not $Process.WaitForExit($Seconds * 1000)) { throw "The join bot $Name did not leave within $Seconds s." }
     # The overload without a timeout also waits for the redirected output to be written.
     $Process.WaitForExit()
     $text = Get-JoinBotLog $WorkDir $Name
-    if ($text -notmatch "disconnected by the server, joined true, reason: .*$([regex]::Escape($Reason))") {
-        throw "The join bot $Name did not report its kick with the reason '$Reason': $text"
+    if ($text -notmatch 'joined the world' -or $text -notmatch 'left after staying') {
+        throw "The join bot $Name did not join and leave normally: $text"
     }
 }
 

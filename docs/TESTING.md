@@ -16,7 +16,7 @@ The smoke test (`scripts/prod-smoke.ps1`) installs the loader's real dedicated s
 |---|---|
 | Loaded | The log has `[chunkquota] loaded on <loader>, band <band>` |
 | Command | RCON `chunkquota` answers `Chunk Quota <version>` |
-| Vanilla client | The join client logs in, is kicked over RCON and reports the kick reason |
+| Vanilla client | The join client logs in, stays 5 s and leaves; the server logs its login and its departure |
 
 `scripts/check-release-artifacts.ps1` then checks each release JAR: loader metadata with the version and Minecraft range expanded, the mixin config, the core classes and the loader entrypoint present, no test class and no file from `testmod/`.
 

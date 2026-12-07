@@ -2,7 +2,7 @@
 # smoke-helpers.ps1. They use its variables ($band, $modProps, $serverDir, $ServerPort, $RconPort,
 # $rconPassword) and run over one boot:
 #   - /chunkquota answers the mod version over RCON;
-#   - the headless join client, a vanilla client without the mod, joins and is kicked.
+#   - the headless join client, a vanilla client without the mod, joins, stays 5 s and leaves.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 function Get-SmokeServerProperties {
@@ -22,11 +22,11 @@ function Invoke-SmokeJoin {
     Install-JoinBotClasses -JavaExe $JavaExe -Destination (Join-Path $serverDir 'join-bot')
     $offset = (Get-ServerLogText $serverDir).Length
     $bot = Start-JoinBotProcess -JavaExe $JavaExe -ClassDir 'join-bot' -WorkDir $serverDir -Port $ServerPort `
-        -Protocol $settings.Protocol -Name 'SmokeBot' -StaySeconds 600 -ViewDistance 4
+        -Protocol $settings.Protocol -Name 'SmokeBot' -StaySeconds 5 -ViewDistance 4
     try {
         Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern 'SmokeBot\[[^\]]*\] logged in' -Seconds 120 -Offset $offset
-        Invoke-SmokeRcon -Command 'kick SmokeBot Smoke done' -Pattern 'Kicked' | Out-Null
-        Assert-JoinBotKicked -Process $bot -WorkDir $serverDir -Name 'SmokeBot' -Reason 'Smoke done'
+        Assert-JoinBotLeft -Process $bot -WorkDir $serverDir -Name 'SmokeBot' -Seconds 60
+        Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern 'SmokeBot lost connection' -Seconds 30 -Offset $offset
         Write-Host '  a vanilla client without the mod joined and left normally'
     } finally {
         Stop-ProcessTree $bot
