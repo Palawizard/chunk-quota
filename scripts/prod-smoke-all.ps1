@@ -9,8 +9,9 @@ param(
 
 # Runs the production-JAR smoke test for every band and loader in the version matrix.
 # Server installs are cached under build/prod-smoke. Passing combinations are recorded
-# in results.json with the JAR hash, so an interrupted run resumes instead of
-# restarting, and a rebuilt JAR is always tested again.
+# in results.json with a key made of the hashes of the JAR, the band's gradle.properties
+# (loader version), the smoke scripts and the join client, so an interrupted run resumes
+# instead of restarting, and any change to one of them is tested again.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -21,24 +22,29 @@ $modVersion = (Get-ModProperties)['mod_version']
 $prior = @{}
 if ((Test-Path -LiteralPath $resultsPath) -and -not $Fresh) {
     foreach ($r in @(Get-Content -LiteralPath $resultsPath -Raw | ConvertFrom-Json)) {
-        if ($r.Status -eq 'PASS' -and $r.JarHash) { $prior["$($r.Band)/$($r.Loader)"] = $r.JarHash }
+        if ($r.Status -eq 'PASS' -and $r.SmokeKey) { $prior["$($r.Band)/$($r.Loader)"] = $r.SmokeKey }
     }
 }
 
 $results = New-Object System.Collections.Generic.List[object]
 function Add-Result {
-    param([string]$Band, [string]$Loader, [string]$Status, [string]$Detail, [string]$JarHash)
-    $results.Add([pscustomobject]@{ Band = $Band; Loader = $Loader; Status = $Status; Detail = $Detail; JarHash = $JarHash })
+    param([string]$Band, [string]$Loader, [string]$Status, [string]$Detail, [string]$SmokeKey)
+    $results.Add([pscustomobject]@{ Band = $Band; Loader = $Loader; Status = $Status; Detail = $Detail; SmokeKey = $SmokeKey })
     Write-ResultLine -Status $Status -Text "$Band / $Loader - $Detail"
     New-Item -ItemType Directory -Path (Split-Path -Parent $resultsPath) -Force | Out-Null
     ConvertTo-Json -InputObject $results.ToArray() | Set-Content -LiteralPath $resultsPath -Encoding utf8
 }
 
-function Get-JarHash {
+$smokeInputs = @('prod-smoke.ps1', 'smoke-scenarios.ps1', 'smoke-helpers.ps1', 'common.ps1' | ForEach-Object { Join-Path $PSScriptRoot $_ }) +
+    @(Join-Path $ProjectRoot 'testmod/join-bot/JoinBot.java')
+
+function Get-SmokeKey {
     param([object]$LoaderConfig)
-    $jar = Join-Path (Get-BandDirectory $LoaderConfig) "build/libs/$($LoaderConfig.artifact)-$modVersion.jar"
-    if (Test-Path -LiteralPath $jar) { return (Get-FileHash -LiteralPath $jar -Algorithm SHA256).Hash }
-    return $null
+    $bandDir = Get-BandDirectory $LoaderConfig
+    $jar = Join-Path $bandDir "build/libs/$($LoaderConfig.artifact)-$modVersion.jar"
+    if (-not (Test-Path -LiteralPath $jar)) { return $null }
+    $files = @($jar, (Join-Path $bandDir 'gradle.properties')) + $smokeInputs
+    return (@($files | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '-')
 }
 
 foreach ($band in (Get-VersionMatrix).bands) {
@@ -49,9 +55,9 @@ foreach ($band in (Get-VersionMatrix).bands) {
         $key = "$($band.id)/$loaderName"
 
         if ($SkipBuild -and -not $Fresh) {
-            $hash = Get-JarHash $loader
-            if ($hash -and $prior[$key] -eq $hash) {
-                Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'same JAR passed in a previous run' -JarHash $hash
+            $smokeKey = Get-SmokeKey $loader
+            if ($smokeKey -and $prior[$key] -eq $smokeKey) {
+                Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'same JAR and scripts passed in a previous run' -SmokeKey $smokeKey
                 continue
             }
         }
@@ -61,7 +67,7 @@ foreach ($band in (Get-VersionMatrix).bands) {
         if ($Fresh) { $smokeArgs.Fresh = $true }
         try {
             & $bandScript @smokeArgs
-            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -JarHash (Get-JarHash $loader)
+            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey (Get-SmokeKey $loader)
         } catch {
             Add-Result -Band $band.id -Loader $loaderName -Status 'FAIL' -Detail $_.Exception.Message
         }
