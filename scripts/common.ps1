@@ -129,6 +129,18 @@ function Invoke-NativeCapture {
     }
 }
 
+function Read-PassedSmokeKeys {
+    # Returns band/loader -> smoke key for the PASS entries of results.json. Windows PowerShell 5.1
+    # passes a parsed JSON array down the pipeline as one object, so it is stored, then enumerated.
+    param([string]$Path)
+    $passed = @{}
+    $entries = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    foreach ($r in $entries) {
+        if ($r.Status -eq 'PASS' -and $r.SmokeKey) { $passed["$($r.Band)/$($r.Loader)"] = $r.SmokeKey }
+    }
+    return $passed
+}
+
 function Write-ResultLine {
     param([string]$Status, [string]$Text)
     $color = switch ($Status) { 'PASS' { 'Green' } 'FAIL' { 'Red' } default { 'Yellow' } }

@@ -10,8 +10,9 @@ param(
 # Runs the production-JAR smoke test for every band and loader in the version matrix.
 # Server installs are cached under build/prod-smoke. Passing combinations are recorded
 # in results.json with a key made of the hashes of the JAR, the band's gradle.properties
-# (loader version), the smoke scripts and the join client, so an interrupted run resumes
-# instead of restarting, and any change to one of them is tested again.
+# (loader version), the root gradle.properties, the version matrix, the smoke scripts and
+# the join client, so an interrupted run resumes instead of restarting, and any change to
+# one of them is tested again.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 Assert-BandSelection -OnlyBands $OnlyBands -OnlyLoaders $OnlyLoaders
@@ -21,14 +22,7 @@ $resultsPath = Join-Path $ProjectRoot 'build/prod-smoke/results.json'
 $modVersion = (Get-ModProperties)['mod_version']
 
 $prior = @{}
-if ((Test-Path -LiteralPath $resultsPath) -and -not $Fresh) {
-    # Windows PowerShell 5.1 passes a parsed JSON array down the pipeline as one object, so the
-    # array is stored first and then enumerated.
-    $priorResults = Get-Content -LiteralPath $resultsPath -Raw | ConvertFrom-Json
-    foreach ($r in $priorResults) {
-        if ($r.Status -eq 'PASS' -and $r.SmokeKey) { $prior["$($r.Band)/$($r.Loader)"] = $r.SmokeKey }
-    }
-}
+if ((Test-Path -LiteralPath $resultsPath) -and -not $Fresh) { $prior = Read-PassedSmokeKeys $resultsPath }
 
 $results = New-Object System.Collections.Generic.List[object]
 function Add-Result {
@@ -40,15 +34,20 @@ function Add-Result {
 }
 
 $smokeInputs = @('prod-smoke.ps1', 'smoke-scenarios.ps1', 'smoke-helpers.ps1', 'common.ps1' | ForEach-Object { Join-Path $PSScriptRoot $_ }) +
-    @(Join-Path $ProjectRoot 'testmod/join-bot/JoinBot.java')
+    @('testmod/join-bot/JoinBot.java', 'gradle.properties', 'versions/version-matrix.json' | ForEach-Object { Join-Path $ProjectRoot $_ })
+
+function Get-InputHash {
+    # Taken before the run: a file edited while the server runs must not count as tested.
+    param([object]$LoaderConfig)
+    $files = @(Join-Path (Get-BandDirectory $LoaderConfig) 'gradle.properties') + $smokeInputs
+    return (@($files | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '-')
+}
 
 function Get-SmokeKey {
-    param([object]$LoaderConfig)
-    $bandDir = Get-BandDirectory $LoaderConfig
-    $jar = Join-Path $bandDir "build/libs/$($LoaderConfig.artifact)-$modVersion.jar"
+    param([object]$LoaderConfig, [string]$InputHash)
+    $jar = Join-Path (Get-BandDirectory $LoaderConfig) "build/libs/$($LoaderConfig.artifact)-$modVersion.jar"
     if (-not (Test-Path -LiteralPath $jar)) { return $null }
-    $files = @($jar, (Join-Path $bandDir 'gradle.properties')) + $smokeInputs
-    return (@($files | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '-')
+    return "$((Get-FileHash -LiteralPath $jar -Algorithm SHA256).Hash)-$InputHash"
 }
 
 foreach ($band in (Get-VersionMatrix).bands) {
@@ -58,8 +57,9 @@ foreach ($band in (Get-VersionMatrix).bands) {
         $loader = $band.loaders.$loaderName
         $key = "$($band.id)/$loaderName"
 
+        $inputHash = Get-InputHash $loader
         if ($SkipBuild -and -not $Fresh) {
-            $smokeKey = Get-SmokeKey $loader
+            $smokeKey = Get-SmokeKey $loader $inputHash
             if ($smokeKey -and $prior[$key] -eq $smokeKey) {
                 Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'same JAR and scripts passed in a previous run' -SmokeKey $smokeKey
                 continue
@@ -71,7 +71,7 @@ foreach ($band in (Get-VersionMatrix).bands) {
         if ($Fresh) { $smokeArgs.Fresh = $true }
         try {
             & $bandScript @smokeArgs
-            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey (Get-SmokeKey $loader)
+            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey (Get-SmokeKey $loader $inputHash)
         } catch {
             Add-Result -Band $band.id -Loader $loaderName -Status 'FAIL' -Detail "$($_.Exception.Message)$($_.InvocationInfo.PositionMessage)"
         }
