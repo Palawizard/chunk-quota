@@ -20,6 +20,7 @@ public final class Incident {
     private int count;
     private long closedTick = -1;
     long underSinceTick = -1;
+    boolean chunkUnloaded;
 
     Incident(int id, String dimension, long chunk, int rule, String ruleName, int limit, int count, long openedTick) {
         this.id = id;

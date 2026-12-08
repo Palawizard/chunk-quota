@@ -37,7 +37,8 @@ public final class IncidentRegistry {
     /**
      * Takes a new count of a rule in a chunk. The band calls it when a count changes, when the
      * chunk loads (for every rule, so an incident whose targets are gone can close) and at each
-     * recount.
+     * recount. Between {@link #unloaded} and {@link #loaded}, the counts of an open incident's chunk
+     * are ignored: the removals of an unload would otherwise start its countdown.
      *
      * @return the incident this count opened, or null; the band sets its position
      */
@@ -47,6 +48,9 @@ public final class IncidentRegistry {
         Incident[] byRule = chunks == null ? null : chunks.get(chunk);
         Incident current = byRule == null ? null : byRule[rule];
         if (current != null) {
+            if (current.chunkUnloaded) {
+                return null;
+            }
             current.count(count);
             if (count > limit) {
                 current.underSinceTick = -1;
@@ -70,17 +74,32 @@ public final class IncidentRegistry {
         return incident;
     }
 
-    /** The chunk unloaded: its incidents stay open and their close countdown stops. */
+    /**
+     * The chunk unloaded: its incidents stay open, their close countdown stops and its counts are
+     * ignored until it loads again.
+     */
     public void unloaded(String dimension, long chunk) {
-        Long2ObjectOpenHashMap<Incident[]> chunks = open.get(dimension);
-        Incident[] byRule = chunks == null ? null : chunks.get(chunk);
-        if (byRule != null) {
-            for (Incident incident : byRule) {
-                if (incident != null) {
-                    incident.underSinceTick = -1;
-                }
+        for (Incident incident : openIn(dimension, chunk)) {
+            if (incident != null) {
+                incident.underSinceTick = -1;
+                incident.chunkUnloaded = true;
             }
         }
+    }
+
+    /** The chunk loaded again; the band calls it before giving the chunk's counts. */
+    public void loaded(String dimension, long chunk) {
+        for (Incident incident : openIn(dimension, chunk)) {
+            if (incident != null) {
+                incident.chunkUnloaded = false;
+            }
+        }
+    }
+
+    private Incident[] openIn(String dimension, long chunk) {
+        Long2ObjectOpenHashMap<Incident[]> chunks = open.get(dimension);
+        Incident[] byRule = chunks == null ? null : chunks.get(chunk);
+        return byRule == null ? new Incident[0] : byRule;
     }
 
     /** Closes the incidents whose chunk stayed at or under the limit long enough. */

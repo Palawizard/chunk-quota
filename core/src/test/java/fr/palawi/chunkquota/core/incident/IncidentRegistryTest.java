@@ -102,6 +102,7 @@ class IncidentRegistryTest {
         tick(100 + 10 * CLOSE_AFTER);
         assertTrue(incident.open());
         // Loaded again, still over: no new incident.
+        registry.loaded(OVERWORLD, CHUNK);
         assertNull(registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 20000));
         assertEquals(1, registry.newestFirst().size());
         // Loaded again under the limit: the countdown starts at the load.
@@ -155,6 +156,21 @@ class IncidentRegistryTest {
         assertEquals(2, closedNow.size());
         assertEquals(
                 List.of(3, 2), small.newestFirst().stream().map(Incident::id).toList());
+    }
+
+    @Test
+    void ignoresTheCountsOfAnUnloadedChunk() {
+        Incident incident = registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 0);
+        registry.unloaded(OVERWORLD, CHUNK);
+        // The entities of an unload leave the count before the chunk is gone.
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 0, 5);
+        tick(5 + 10 * CLOSE_AFTER);
+        assertTrue(incident.open());
+        assertEquals(40, incident.count());
+        registry.loaded(OVERWORLD, CHUNK);
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 0, 20000);
+        tick(20000 + CLOSE_AFTER);
+        assertFalse(incident.open());
     }
 
     @Test
