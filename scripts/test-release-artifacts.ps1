@@ -82,6 +82,8 @@ try {
             Change = { param($zip) Add-JarEntry $zip $testClass } }
         @{ Name = 'a JAR with the join client'; Expect = 'contains test files'
             Change = { param($zip) Add-JarEntry $zip 'JoinBot.class' } }
+        @{ Name = 'a JAR with a test mod class'; Expect = 'contains test files'
+            Change = { param($zip) Add-JarEntry $zip "$packagePath/testmod/neoforge/CqTestNeoForge.class" } }
     )
     $index = 0
     foreach ($case in $cases) {

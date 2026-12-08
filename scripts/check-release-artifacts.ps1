@@ -79,10 +79,10 @@ foreach ($band in (Get-VersionMatrix).bands) {
                 foreach ($entry in $required) {
                     if ($entries -notcontains $entry) { throw "$($jar.Name) is missing $entry." }
                 }
-                # Test code never ships: any class of core/src/test, the join client and anything from testmod/.
+                # Test code never ships: any class of core/src/test, the join client and the test mod.
                 $testFiles = @($entries | Where-Object {
                         $entry = $_
-                        $entry -like '*JoinBot*' -or $entry -like 'testmod/*' -or
+                        $entry -like '*JoinBot*' -or $entry -like 'testmod/*' -or $entry -like "$packagePath/testmod/*" -or
                         @($testClassPrefixes | Where-Object { $entry -eq "$_.class" -or $entry.StartsWith("$_`$") }).Count -gt 0
                     })
                 if ($testFiles.Count -gt 0) { throw "$($jar.Name) contains test files: $($testFiles -join ', ')." }
