@@ -1,0 +1,79 @@
+package fr.palawi.chunkquota.core.count;
+
+import fr.palawi.chunkquota.core.incident.Incident;
+import fr.palawi.chunkquota.core.incident.IncidentRegistry;
+import fr.palawi.chunkquota.core.rules.RuleMatcher;
+import fr.palawi.chunkquota.core.rules.RuleSet;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The counts of every dimension and the incidents they open (CNT-01 to CNT-03, ALR-02), fed by
+ * the band's hooks through {@link DimensionCounts}. Server thread only.
+ *
+ * @param <B> the band's block state class
+ * @param <E> the band's entity type class
+ */
+public final class ChunkCounter<B, E> {
+    /** Told of each incident a count opens; its position is set when the count came with one. */
+    @FunctionalInterface
+    public interface Opened {
+        void opened(Incident incident);
+    }
+
+    final RuleSet rules;
+    final RuleMatcher<B> blockMatcher;
+    final RuleMatcher<E> entityMatcher;
+    final IncidentRegistry incidents;
+    final Opened opened;
+    private final List<String> ignoredDimensions;
+    private final Map<String, DimensionCounts<B, E>> dimensions = new LinkedHashMap<>();
+
+    public ChunkCounter(
+            RuleSet rules,
+            RuleMatcher<B> blockMatcher,
+            RuleMatcher<E> entityMatcher,
+            IncidentRegistry incidents,
+            List<String> ignoredDimensions,
+            Opened opened) {
+        this.rules = rules;
+        this.blockMatcher = blockMatcher;
+        this.entityMatcher = entityMatcher;
+        this.incidents = incidents;
+        this.ignoredDimensions = List.copyOf(ignoredDimensions);
+        this.opened = opened;
+    }
+
+    /** The counts of a dimension, made on first use; the band keeps the handle per level. */
+    public DimensionCounts<B, E> dimension(String id) {
+        return dimensions.computeIfAbsent(id, d -> new DimensionCounts<>(this, d, ignoredDimensions.contains(d)));
+    }
+
+    /** The dimensions seen so far, in the order they were first used. */
+    public Collection<DimensionCounts<B, E>> dimensions() {
+        return Collections.unmodifiableCollection(dimensions.values());
+    }
+
+    /**
+     * Tags may have changed (datapack reload): the matchers work every key out again. Counts made
+     * with the old tags stay until the next recount.
+     */
+    public void tagsChanged() {
+        blockMatcher.clear();
+        entityMatcher.clear();
+        for (DimensionCounts<B, E> dimension : dimensions.values()) {
+            dimension.clearNarrowed();
+        }
+    }
+
+    public RuleSet rules() {
+        return rules;
+    }
+
+    public IncidentRegistry incidents() {
+        return incidents;
+    }
+}

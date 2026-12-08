@@ -35,24 +35,29 @@ public final class RecountSchedule<T> {
      * {@code chunksPerTick} chunks of the current pass to {@code recount}.
      *
      * @param loaded the loaded chunks, asked only when a pass starts
+     * @return whether a pass ended in this tick, an empty one included
      */
-    public void tick(Supplier<? extends Collection<T>> loaded, Consumer<T> recount) {
+    public boolean tick(Supplier<? extends Collection<T>> loaded, Consumer<T> recount) {
+        boolean inPass = next < pass.size();
         if (ticksToNextPass > 0) {
             ticksToNextPass--;
         }
-        if (next >= pass.size() && ticksToNextPass == 0) {
+        if (!inPass && ticksToNextPass == 0) {
             pass = new ArrayList<>(loaded.get());
             next = 0;
             ticksToNextPass = intervalTicks;
+            inPass = true;
         }
         int end = Math.min(pass.size(), next + chunksPerTick);
         while (next < end) {
             recount.accept(pass.get(next++));
         }
-        if (next >= pass.size() && !pass.isEmpty()) {
+        if (inPass && next >= pass.size()) {
             pass = List.of();
             next = 0;
+            return true;
         }
+        return false;
     }
 
     /** Whether a pass is under way. */

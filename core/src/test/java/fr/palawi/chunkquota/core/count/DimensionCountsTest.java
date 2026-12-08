@@ -1,0 +1,250 @@
+package fr.palawi.chunkquota.core.count;
+
+import static fr.palawi.chunkquota.core.rules.GameFacts.entity;
+import static fr.palawi.chunkquota.core.rules.GameFacts.state;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import fr.palawi.chunkquota.core.config.Json;
+import fr.palawi.chunkquota.core.config.JsonException;
+import fr.palawi.chunkquota.core.incident.Incident;
+import fr.palawi.chunkquota.core.incident.IncidentRegistry;
+import fr.palawi.chunkquota.core.incident.Position;
+import fr.palawi.chunkquota.core.rules.GameFacts;
+import fr.palawi.chunkquota.core.rules.RuleKind;
+import fr.palawi.chunkquota.core.rules.RuleSet;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class DimensionCountsTest {
+    private static final String OVERWORLD = "minecraft:overworld";
+    private static final String NETHER = "minecraft:the_nether";
+    private static final int CLOSE_AFTER = 20;
+    private static final long CHUNK = ChunkKeys.pack(3, -2);
+    private static final long NEXT_CHUNK = ChunkKeys.pack(4, -2);
+
+    private final RuleSet rules = rules();
+    private final int hoppers = rules.indexOf("hoppers");
+    private final int blockEntities = rules.indexOf("block-entities");
+    private final int netherHoppers = rules.indexOf("nether-hoppers");
+    private final int cows = rules.indexOf("cows");
+    private final IncidentRegistry incidents = new IncidentRegistry(rules, 200, CLOSE_AFTER);
+    private final List<Incident> opened = new ArrayList<>();
+    private final GameFacts.Facts facts = new GameFacts.Facts();
+    private final ChunkCounter<GameFacts.Type, GameFacts.Type> counter = new ChunkCounter<>(
+            rules,
+            rules.matcher(RuleKind.BLOCKS, facts),
+            rules.matcher(RuleKind.ENTITIES, facts),
+            incidents,
+            List.of("minecraft:the_end"),
+            opened::add);
+    private final DimensionCounts<GameFacts.Type, GameFacts.Type> overworld = counter.dimension(OVERWORLD);
+
+    private static RuleSet rules() {
+        try {
+            return RuleSet.read(Json.parse("""
+                            [
+                              {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 2},
+                              {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 2},
+                              {"name": "block-entities", "kind": "blocks", "targets": ["block_entities"], "limit": 100},
+                              {"name": "nether-hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 1, "dimensions": ["minecraft:the_nether"]}
+                            ]
+                            """), "rules");
+        } catch (JsonException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private int[] hopper(DimensionCounts<GameFacts.Type, GameFacts.Type> dimension) {
+        return dimension.blockRules(state("minecraft:hopper[enabled=true,facing=down]"));
+    }
+
+    private int[] stone() {
+        return overworld.blockRules(state("minecraft:stone"));
+    }
+
+    private int[] cow() {
+        return overworld.entityRules(entity("cow"));
+    }
+
+    private int[] counts(int... perRule) {
+        assertEquals(rules.size(), perRule.length);
+        return perRule;
+    }
+
+    @Test
+    void aBlockCountsForEveryRuleItMatchesThatAppliesInTheDimension() {
+        assertArrayEquals(new int[] {hoppers, blockEntities}, hopper(overworld));
+        assertArrayEquals(new int[] {hoppers, blockEntities, netherHoppers}, hopper(counter.dimension(NETHER)));
+        assertArrayEquals(new int[0], stone());
+        assertSame(hopper(overworld), hopper(overworld));
+    }
+
+    @Test
+    void anIgnoredDimensionCountsNothing() {
+        DimensionCounts<GameFacts.Type, GameFacts.Type> end = counter.dimension("minecraft:the_end");
+        assertTrue(end.ignored());
+        assertArrayEquals(new int[0], hopper(end));
+        assertArrayEquals(new int[0], end.entityRules(entity("cow")));
+        end.chunkLoaded(CHUNK, counts(5, 0, 5, 5), 0);
+        assertFalse(end.loaded(CHUNK));
+        assertEquals(0, end.count(CHUNK, hoppers));
+        assertEquals(List.of(), opened);
+    }
+
+    @Test
+    void blockCountsStartAtLoadThenFollowChangesUntilUnload() {
+        overworld.chunkLoaded(CHUNK, counts(1, 0, 3, 1), 0);
+        assertEquals(1, overworld.count(CHUNK, hoppers));
+        assertEquals(3, overworld.count(CHUNK, blockEntities));
+        assertEquals(0, overworld.count(CHUNK, netherHoppers));
+
+        overworld.blockChanged(CHUNK, stone(), hopper(overworld), 50, 64, -30, 1);
+        assertEquals(2, overworld.count(CHUNK, hoppers));
+        overworld.blockChanged(CHUNK, hopper(overworld), stone(), 50, 64, -30, 2);
+        assertEquals(1, overworld.count(CHUNK, hoppers));
+        assertEquals(3, overworld.count(CHUNK, blockEntities));
+
+        overworld.chunkUnloaded(CHUNK);
+        assertFalse(overworld.loaded(CHUNK));
+        assertEquals(0, overworld.count(CHUNK, hoppers));
+        overworld.blockChanged(CHUNK, stone(), hopper(overworld), 50, 64, -30, 3);
+        assertEquals(0, overworld.count(CHUNK, hoppers));
+    }
+
+    @Test
+    void theBlockThatCrossesTheLimitIsTheIncidentPosition() {
+        overworld.chunkLoaded(CHUNK, counts(2, 0, 2, 0), 0);
+        assertEquals(List.of(), opened);
+        overworld.blockChanged(CHUNK, stone(), hopper(overworld), 50, 64, -30, 5);
+        assertEquals(1, opened.size());
+        Incident incident = opened.get(0);
+        assertEquals(hoppers, incident.rule());
+        assertEquals(3, incident.count());
+        assertEquals(new Position(50, 64, -30), incident.position());
+        assertEquals(OVERWORLD, incident.dimension());
+        assertEquals(CHUNK, incident.chunk());
+    }
+
+    @Test
+    void aChunkThatLoadsOverTheLimitOpensAnIncidentWithoutPosition() {
+        overworld.chunkLoaded(CHUNK, counts(4, 0, 4, 0), 0);
+        assertEquals(1, opened.size());
+        assertNull(opened.get(0).position());
+    }
+
+    @Test
+    void aChunkUnloadedAndLoadedAgainOverTheLimitKeepsItsIncident() {
+        overworld.chunkLoaded(CHUNK, counts(4, 0, 4, 0), 0);
+        overworld.chunkUnloaded(CHUNK);
+        incidents.tick(1000, closed -> {});
+        overworld.chunkLoaded(CHUNK, counts(4, 0, 4, 0), 1000);
+        assertEquals(1, opened.size());
+        assertTrue(opened.get(0).open());
+    }
+
+    @Test
+    void entityCountsFollowAddsMovesAndRemovals() {
+        overworld.entityAdded(CHUNK, cow(), 50, 70, -30, 0);
+        overworld.entityAdded(CHUNK, cow(), 51, 70, -30, 0);
+        assertEquals(2, overworld.count(CHUNK, cows));
+        overworld.entityMoved(CHUNK, NEXT_CHUNK, cow(), 64, 70, -30, 1);
+        assertEquals(1, overworld.count(CHUNK, cows));
+        assertEquals(1, overworld.count(NEXT_CHUNK, cows));
+        overworld.entityRemoved(NEXT_CHUNK, cow(), false, 2);
+        assertEquals(0, overworld.count(NEXT_CHUNK, cows));
+        assertEquals(List.of(), opened);
+    }
+
+    @Test
+    void theEntityThatCrossesTheLimitIsTheIncidentPosition() {
+        overworld.entityAdded(NEXT_CHUNK, cow(), 64, 70, -30, 0);
+        overworld.entityAdded(NEXT_CHUNK, cow(), 65, 70, -30, 0);
+        overworld.entityAdded(CHUNK, cow(), 50, 70, -30, 0);
+        overworld.entityMoved(CHUNK, NEXT_CHUNK, cow(), 66, 71, -29, 3);
+        assertEquals(1, opened.size());
+        assertEquals(new Position(66, 71, -29), opened.get(0).position());
+        assertEquals(NEXT_CHUNK, opened.get(0).chunk());
+    }
+
+    @Test
+    void entitiesThatUnloadLeaveTheCountsButKeepTheirIncidentOpen() {
+        overworld.chunkLoaded(CHUNK, counts(0, 0, 0, 0), 0);
+        for (int i = 0; i < 3; i++) {
+            overworld.entityAdded(CHUNK, cow(), 50, 70, -30, 0);
+        }
+        Incident incident = opened.get(0);
+        for (int i = 0; i < 3; i++) {
+            overworld.entityRemoved(CHUNK, cow(), true, 10);
+        }
+        assertEquals(0, overworld.count(CHUNK, cows));
+        incidents.tick(10 + CLOSE_AFTER * 10, closed -> {});
+        assertTrue(incident.open());
+        assertEquals(3, incident.count());
+    }
+
+    @Test
+    void entitiesThatDieLetTheirIncidentClose() {
+        for (int i = 0; i < 3; i++) {
+            overworld.entityAdded(CHUNK, cow(), 50, 70, -30, 0);
+        }
+        Incident incident = opened.get(0);
+        overworld.entityRemoved(CHUNK, cow(), false, 10);
+        incidents.tick(10 + CLOSE_AFTER, closed -> {});
+        assertFalse(incident.open());
+    }
+
+    @Test
+    void aChunkLoadDoesNotGiveEntityCountsToTheIncidents() {
+        overworld.chunkLoaded(CHUNK, counts(0, 0, 0, 0), 0);
+        for (int i = 0; i < 3; i++) {
+            overworld.entityAdded(CHUNK, cow(), 50, 70, -30, 0);
+        }
+        Incident incident = opened.get(0);
+        overworld.chunkUnloaded(CHUNK);
+        overworld.chunkLoaded(CHUNK, counts(0, 0, 0, 0), 100);
+        incidents.tick(100 + CLOSE_AFTER * 10, closed -> {});
+        assertTrue(incident.open());
+        assertEquals(1, opened.size());
+    }
+
+    @Test
+    void aRecountFixesDriftAndReportsWhetherThereWasAny() {
+        overworld.chunkLoaded(CHUNK, counts(1, 0, 1, 0), 0);
+        overworld.entityAdded(CHUNK, cow(), 50, 70, -30, 0);
+        assertFalse(overworld.recounted(CHUNK, counts(1, 0, 1, 0), counts(0, 1, 0, 0), 10));
+        assertTrue(overworld.recounted(CHUNK, counts(1, 0, 1, 0), counts(0, 0, 0, 0), 20));
+        assertEquals(0, overworld.count(CHUNK, cows));
+        assertTrue(overworld.recounted(CHUNK, counts(2, 0, 2, 0), null, 30));
+        assertEquals(2, overworld.count(CHUNK, hoppers));
+    }
+
+    @Test
+    void aRecountWithoutLoadedEntitiesKeepsTheEntityCounts() {
+        overworld.chunkLoaded(CHUNK, counts(0, 0, 0, 0), 0);
+        overworld.entityAdded(CHUNK, cow(), 50, 70, -30, 0);
+        assertFalse(overworld.recounted(CHUNK, counts(0, 0, 0, 0), null, 10));
+        assertEquals(1, overworld.count(CHUNK, cows));
+    }
+
+    @Test
+    void aRecountOverTheLimitOpensAnIncidentWithoutPosition() {
+        overworld.chunkLoaded(CHUNK, counts(0, 0, 0, 0), 0);
+        overworld.recounted(CHUNK, counts(0, 0, 0, 0), counts(0, 5, 0, 0), 10);
+        assertEquals(1, opened.size());
+        assertEquals(cows, opened.get(0).rule());
+        assertNull(opened.get(0).position());
+    }
+
+    @Test
+    void aRecountOfAChunkNotLoadedDoesNothing() {
+        assertFalse(overworld.recounted(CHUNK, counts(5, 0, 5, 0), counts(0, 5, 0, 0), 10));
+        assertEquals(0, overworld.count(CHUNK, hoppers));
+        assertEquals(List.of(), opened);
+    }
+}
