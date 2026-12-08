@@ -58,6 +58,23 @@ function Wait-JoinBotLog {
     }
 }
 
+function Wait-JoinBotSettled {
+    # After a teleport the client reports its position at once. When that report reaches the server
+    # before its next tick, the server measures the move from the position of its last tick, finds
+    # it too quick and sends the player back with a new teleport; until the client confirms it, the
+    # server ignores the use of an item on a block. Settled: no new teleport for one second.
+    param([int]$Seconds = 10)
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    $teleports = -1
+    while ($true) {
+        $count = ([regex]::Matches((Get-JoinBotLog $serverDir 'SmokeBot'), '(?m)^\[join-bot\] at ')).Count
+        if ($count -eq $teleports) { return }
+        if ((Get-Date) -gt $deadline) { throw "The join bot was still being teleported after $Seconds s." }
+        $teleports = $count
+        Start-Sleep -Seconds 1
+    }
+}
+
 function Invoke-SmokeBotCommand {
     # Runs a command as the player, through RCON: the player's position and '@s', the console's
     # output and permission level.
@@ -129,6 +146,7 @@ function Invoke-SmokeJoin {
         Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern 'SmokeBot\[[^\]]*\] logged in' -Seconds 120 -Offset $offset
         Invoke-SmokeRcon -Command 'execute at SmokeBot run tp SmokeBot ~ 250 ~' -Pattern 'Teleported' | Out-Null
         Wait-JoinBotLog -Pattern 'at -?\d+\.\d -?250\.0 -?\d+\.\d'
+        Wait-JoinBotSettled
         Invoke-SmokeRcon -Command 'execute at SmokeBot run setblock ~ ~-1 ~ minecraft:stone' -Pattern 'Changed the block' | Out-Null
         Invoke-SmokeRcon -Command 'give SmokeBot minecraft:cow_spawn_egg' -Pattern 'Gave 1' | Out-Null
         Invoke-SmokeRcon -Command 'tellraw SmokeBot "joinbot:use-item-below"' -Pattern '^$' | Out-Null
