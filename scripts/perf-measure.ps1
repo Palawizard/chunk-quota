@@ -212,11 +212,17 @@ function New-ReferenceWorld {
     Copy-World $world $templateDir
 }
 
+function Test-StarterRules {
+    # The mod runs on its 7 starter rules, each target known to the game.
+    param([string]$Status)
+    return $Status -match 'config ok' -and $Status -notmatch 'match(es)? nothing' -and $Status -match '\b7 rules'
+}
+
 function Assert-ModScene {
     # The starter rules over every scene chunk: 25 hopper incidents open, none closed.
     param([string]$Status)
     Write-Host "  $Status"
-    if ($Status -notmatch 'config ok' -or $Status -notmatch '\b25 open, 25 kept incidents') {
+    if (-not (Test-StarterRules $Status) -or $Status -notmatch '\b25 open, 25 kept incidents') {
         throw "The mod should run on its starter rules with 25 open incidents: $Status"
     }
 }
@@ -281,7 +287,7 @@ function Measure-LoadTime {
                 if ($withMod) {
                     $rcon = Open-Rcon
                     $status = Send-Command $rcon "$modId status"
-                    if ($status -notmatch 'config ok') { throw "The mod should run on its starter rules: $status" }
+                    if (-not (Test-StarterRules $status)) { throw "The mod should run on its starter rules: $status" }
                 }
             } catch {
                 $failure = $_
