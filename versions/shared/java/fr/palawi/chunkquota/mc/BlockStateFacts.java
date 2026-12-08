@@ -34,8 +34,8 @@ final class BlockStateFacts implements TargetFacts<BlockState> {
 
     @Override
     public boolean knownTag(String tag) {
-        return BuiltInRegistries.BLOCK
-                .getTag(TagKey.create(Registries.BLOCK, Game.id(tag)))
-                .isPresent();
+        // A tag a datapack reload dropped stays in the registry's tag map; the holders lose it.
+        var key = TagKey.create(Registries.BLOCK, Game.id(tag));
+        return BuiltInRegistries.BLOCK.holders().anyMatch(holder -> holder.is(key));
     }
 }
