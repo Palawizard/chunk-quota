@@ -11,6 +11,7 @@ versions/
   common-<mc>/java/           code compiled into the bands of one Minecraft version
   <mc>-<loader>/              one standalone Gradle project per band and loader
 testmod/join-bot/             headless vanilla client used by the smoke test
+testmod/<mc>-<loader>/        dev-only test mod (cqtest) installed by the smoke test, per band
 scripts/                      build, smoke and check scripts (PowerShell 5.1 and 7)
 ```
 
