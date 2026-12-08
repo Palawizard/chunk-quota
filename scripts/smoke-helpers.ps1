@@ -51,7 +51,9 @@ function Get-SmokeVerdict {
         [string]$LastRconError,
         [int]$TimeoutMinutes,
         [string]$StdoutPath,
-        [string]$StderrPath
+        [string]$StderrPath,
+        # A line of the mod's logger this boot expects (a scenario that checks an error); null for none.
+        [string]$ExpectedModError
     )
     $nl = [Environment]::NewLine
     $problems = New-Object System.Collections.Generic.List[string]
@@ -78,7 +80,9 @@ function Get-SmokeVerdict {
         # The mod's own logger, the loader warning about the mod's resources (pack.mcmeta), and
         # Mixin messages about the mod's mixin config or refmap.
         $modPattern = "/(WARN|ERROR)\].*(\[$ModId/|mod:$ModId|$ModId\.(mixins|refmap)\.json)"
-        $modProblem = @($lines | Where-Object { $_ -match $modPattern }) | Select-Object -First 1
+        $modProblem = @($lines | Where-Object {
+                $_ -match $modPattern -and -not ($ExpectedModError -and $_ -match $ExpectedModError)
+            }) | Select-Object -First 1
         if ($modProblem) { $problems.Add("it logged a warning or an error about the mod: $($modProblem.Trim())") }
     }
     return @{ Problems = $problems.ToArray(); LoadedLine = $loadedLine }

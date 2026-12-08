@@ -192,7 +192,7 @@ function Get-ServerLog {
 function Invoke-Server {
     # Boots the server, runs $WhileRunning once it is ready, stops it over RCON and returns the
     # log of this boot. A failure in $WhileRunning is thrown after the server stopped.
-    param([string]$JavaExe, [string[]]$LaunchArgs, [string]$Boot, [scriptblock]$WhileRunning)
+    param([string]$JavaExe, [string[]]$LaunchArgs, [string]$Boot, [scriptblock]$WhileRunning, [string]$ExpectedModError)
     $stdout = Join-Path $serverDir 'smoke.stdout.log'
     $stderr = Join-Path $serverDir 'smoke.stderr.log'
     Remove-Item -LiteralPath $stdout, $stderr -Force -ErrorAction SilentlyContinue
@@ -272,7 +272,7 @@ function Invoke-Server {
     if ($process.HasExited) { $exitCode = $process.ExitCode }
     $verdict = Get-SmokeVerdict -Log $log -ModId $modId -ExpectedLine $expectedLine -Started $started `
         -StopSent $stopSent -Killed $killed -ExitCode $exitCode -LastRconError $lastRconError `
-        -TimeoutMinutes $TimeoutMinutes -StdoutPath $stdout -StderrPath $stderr
+        -TimeoutMinutes $TimeoutMinutes -StdoutPath $stdout -StderrPath $stderr -ExpectedModError $ExpectedModError
     foreach ($problem in $verdict.Problems) { $problems.Add($problem) }
     if ($problems.Count -gt 0) {
         $nl = [Environment]::NewLine
