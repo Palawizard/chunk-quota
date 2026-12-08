@@ -25,10 +25,15 @@ public final class StaffAlerts {
     private final AlertGate gate;
     private final Set<UUID> alertsOff;
 
-    /** @param previous the alerts before a config reload, whose players with alerts off stay so */
+    /**
+     * @param previous the alerts before a config reload, whose players with alerts off stay so and
+     *     whose folded lines still go out
+     */
     StaffAlerts(MinecraftServer server, int cooldownSeconds, int maxLinesPerMinute, StaffAlerts previous) {
         this.server = server;
-        gate = new AlertGate(cooldownSeconds * TICKS_PER_SECOND, maxLinesPerMinute);
+        gate = previous == null
+                ? new AlertGate(cooldownSeconds * TICKS_PER_SECOND, maxLinesPerMinute)
+                : previous.gate.reloaded(cooldownSeconds * TICKS_PER_SECOND, maxLinesPerMinute);
         alertsOff = previous == null ? new HashSet<>() : previous.alertsOff;
     }
 

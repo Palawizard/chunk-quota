@@ -262,8 +262,9 @@ class DimensionCountsTest {
                 next,
                 next.matcher(RuleKind.BLOCKS, facts),
                 next.matcher(RuleKind.ENTITIES, facts),
-                incidents.reloaded(next, 200, CLOSE_AFTER, 1, incident -> {}),
-                List.of());
+                incidents.reloaded(next, List.of(), 200, CLOSE_AFTER, 1, incident -> {}),
+                List.of(),
+                opened::add);
         DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension(OVERWORLD);
         assertTrue(after.loaded(CHUNK));
         assertEquals(1, after.count(CHUNK, 0));
@@ -279,12 +280,39 @@ class DimensionCountsTest {
                 rules,
                 rules.matcher(RuleKind.BLOCKS, facts),
                 rules.matcher(RuleKind.ENTITIES, facts),
-                incidents.reloaded(rules, 200, CLOSE_AFTER, 1, incident -> {}),
-                List.of());
+                incidents.reloaded(rules, List.of(), 200, CLOSE_AFTER, 1, incident -> {}),
+                List.of(),
+                opened::add);
         DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension("minecraft:the_end");
         assertFalse(after.ignored());
         assertTrue(after.loaded(CHUNK));
         assertTrue(after.recounted(CHUNK, counts(5, 0, 5, 0), null, 2));
         assertEquals(5, after.count(CHUNK, hoppers));
+    }
+
+    @Test
+    void aReloadTellsTheNewCallbackAndARemovalOverALowerLimitOpensWithoutPosition() throws JsonException {
+        overworld.chunkLoaded(CHUNK, counts(2, 0, 2, 0), 0);
+        RuleSet lower = RuleSet.read(Json.parse("""
+                        [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 0}]
+                        """), "rules");
+        List<Incident> openedAfter = new ArrayList<>();
+        ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = counter.reloaded(
+                lower,
+                lower.matcher(RuleKind.BLOCKS, facts),
+                lower.matcher(RuleKind.ENTITIES, facts),
+                incidents.reloaded(lower, List.of(), 200, CLOSE_AFTER, 1, incident -> {}),
+                List.of(),
+                openedAfter::add);
+        DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension(OVERWORLD);
+        int[] hopperHere = after.blockRules(state("minecraft:hopper[enabled=true,facing=down]"));
+        int[] stoneHere = after.blockRules(state("minecraft:stone"));
+        after.blockChanged(CHUNK, hopperHere, stoneHere, 1, 70, 1, 2);
+        assertEquals(List.of(), opened);
+        assertEquals(1, openedAfter.size());
+        Incident incident = openedAfter.get(0);
+        assertEquals(1, incident.count());
+        assertEquals(CHUNK, incident.chunk());
+        assertNull(incident.position(), "a removal gives no position, the band finds one in the chunk");
     }
 }

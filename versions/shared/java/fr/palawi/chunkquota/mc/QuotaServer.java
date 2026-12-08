@@ -10,6 +10,7 @@ import fr.palawi.chunkquota.core.count.RecountSchedule;
 import fr.palawi.chunkquota.core.incident.Incident;
 import fr.palawi.chunkquota.core.incident.IncidentRegistry;
 import fr.palawi.chunkquota.core.incident.Position;
+import fr.palawi.chunkquota.core.incident.UnplacedIncidents;
 import fr.palawi.chunkquota.core.rules.RuleKind;
 import fr.palawi.chunkquota.core.rules.RuleSet;
 import it.unimi.dsi.fastutil.longs.LongIterator;
@@ -44,8 +45,10 @@ public final class QuotaServer {
     private final RecountSchedule<RecountTarget> recount;
     private final Reference2ObjectOpenHashMap<Level, DimensionCounts<BlockState, EntityType<?>>> dimensions =
             new Reference2ObjectOpenHashMap<>();
-    private final List<Incident> unplaced;
+    private final UnplacedIncidents unplaced;
     private final StaffAlerts alerts;
+    private long ticks;
+    private String reloadError;
     private int recountedChunks;
     private int driftChunks;
 
@@ -67,15 +70,22 @@ public final class QuotaServer {
             IncidentRegistry incidents = new IncidentRegistry(rules, config.incidentsKeep(), closeAfterTicks);
             counter = new ChunkCounter<>(
                     rules, blockMatcher, entityMatcher, incidents, config.ignoredDimensions(), this::opened);
-            unplaced = new ArrayList<>();
+            unplaced = new UnplacedIncidents();
         } else {
+            ticks = previous.ticks;
             IncidentRegistry incidents = previous.counter
                     .incidents()
-                    .reloaded(rules, config.incidentsKeep(), closeAfterTicks, previous.now(), previous::logClosed);
+                    .reloaded(
+                            rules,
+                            config.ignoredDimensions(),
+                            config.incidentsKeep(),
+                            closeAfterTicks,
+                            ticks,
+                            previous::logClosed);
             counter = previous.counter.reloaded(
-                    rules, blockMatcher, entityMatcher, incidents, config.ignoredDimensions());
+                    rules, blockMatcher, entityMatcher, incidents, config.ignoredDimensions(), this::opened);
             unplaced = previous.unplaced;
-            unplaced.removeIf(incident -> !incident.open());
+            unplaced.dropClosed();
             recount.passSoon();
         }
         alerts = new StaffAlerts(
@@ -118,6 +128,7 @@ public final class QuotaServer {
         Config.Loaded loaded = Config.startup(ChunkQuotaMod.configDir().resolve(ModInfo.MOD_ID + ".json"));
         if (loaded.error() != null) {
             LOGGER.error("[{}] reload failed, previous config kept: {}", ModInfo.MOD_ID, loaded.error());
+            state.reloadError = loaded.error();
             return loaded.error();
         }
         current = new QuotaServer(state.server, loaded.config(), null, state);
@@ -129,6 +140,11 @@ public final class QuotaServer {
     /** The error of the config file at startup, or null; a failed reload keeps the config in use. */
     public String configError() {
         return configError;
+    }
+
+    /** The error of the last reload, which kept this config in use; null when there was none. */
+    public String reloadError() {
+        return reloadError;
     }
 
     public ChunkCounter<BlockState, EntityType<?>> counter() {
@@ -227,11 +243,11 @@ public final class QuotaServer {
             return;
         }
         long chunk = ChunkKeys.pack(SectionPos.x(sectionKey), SectionPos.z(sectionKey));
-        if (chunk != count.chunk()) {
-            ((CountedEntity) entity).chunkquota$count(count.inChunk(chunk));
+        long from = count.chunk();
+        if (chunk != from) {
+            count.chunk(chunk);
             BlockPos pos = entity.blockPosition();
-            count.dimension()
-                    .entityMoved(count.chunk(), chunk, count.rules(), pos.getX(), pos.getY(), pos.getZ(), state.now());
+            count.dimension().entityMoved(from, chunk, count.rules(), pos.getX(), pos.getY(), pos.getZ(), state.now());
         }
     }
 
@@ -252,8 +268,9 @@ public final class QuotaServer {
         return state != null && state.server.isSameThread() ? state : null;
     }
 
+    /** The ticks this server ran with the game: {@code /tick freeze} stops them, and a reload keeps them. */
     private long now() {
-        return server.getTickCount();
+        return ticks;
     }
 
     DimensionCounts<BlockState, EntityType<?>> dimension(Level level) {
@@ -266,6 +283,11 @@ public final class QuotaServer {
     }
 
     private void tick() {
+        placeRemaining();
+        if (!Game.runsNormally(server)) {
+            return;
+        }
+        ticks++;
         counter.incidents().tick(now(), this::logClosed);
         alerts.tick(now());
         if (recount.tick(this::recountTargets, this::recount)) {
@@ -363,20 +385,58 @@ public final class QuotaServer {
     }
 
     /**
-     * Gives the incidents opened at a chunk load or a recount the first block or entity of their
-     * rule in the chunk (CNT-04), then logs them.
+     * Gives the incidents opened in this chunk at its load or its recount the first block or entity
+     * of their rule there (CNT-04), then logs them.
      */
     private void placeOpened(
             DimensionCounts<BlockState, EntityType<?>> dimension, ServerLevel level, LevelChunk chunk) {
-        for (Incident incident : unplaced) {
-            int rule = incident.rule();
-            incident.position(
-                    counter.rules().get(rule).kind() == RuleKind.BLOCKS
-                            ? ChunkScan.firstBlock(dimension, chunk, rule)
-                            : firstEntity(level, chunk.getPos().toLong(), rule));
-            announce(incident);
+        for (Incident incident : unplaced.take(dimension.id(), chunk.getPos().toLong())) {
+            place(incident, dimension, level, chunk);
         }
-        unplaced.clear();
+    }
+
+    /**
+     * Places the incidents a lower count opened, which a reload that lowers a limit allows (a
+     * removal over the new limit before the recount reaches the chunk), each in its own chunk.
+     * Done at the next tick, out of the removal hooks.
+     */
+    private void placeRemaining() {
+        if (unplaced.isEmpty()) {
+            return;
+        }
+        for (Incident incident : unplaced.takeAll()) {
+            ServerLevel level = level(incident.dimension());
+            LevelChunk chunk = level == null
+                    ? null
+                    : level.getChunkSource().getChunkNow(ChunkKeys.x(incident.chunk()), ChunkKeys.z(incident.chunk()));
+            if (chunk == null) {
+                announce(incident);
+            } else {
+                place(incident, dimension(level), level, chunk);
+            }
+        }
+    }
+
+    private void place(
+            Incident incident,
+            DimensionCounts<BlockState, EntityType<?>> dimension,
+            ServerLevel level,
+            LevelChunk chunk) {
+        int rule = incident.rule();
+        incident.position(
+                counter.rules().get(rule).kind() == RuleKind.BLOCKS
+                        ? ChunkScan.firstBlock(dimension, chunk, rule)
+                        : firstEntity(level, chunk.getPos().toLong(), rule));
+        announce(incident);
+    }
+
+    private ServerLevel level(String dimensionId) {
+        for (ServerLevel level : server.getAllLevels()) {
+            if (Game.dimensionId(level).equals(dimensionId)) {
+                return level;
+            }
+        }
+        return null;
     }
 
     private Position firstEntity(ServerLevel level, long chunk, int rule) {

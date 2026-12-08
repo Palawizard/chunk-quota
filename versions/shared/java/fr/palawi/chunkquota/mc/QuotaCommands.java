@@ -96,6 +96,7 @@ public final class QuotaCommands {
                 CommandLines.status(
                         ChunkQuotaMod.version(),
                         state.configError(),
+                        state.reloadError(),
                         counter.rules().size(),
                         state.countedChunks(),
                         counter.incidents().openCount(),
@@ -178,7 +179,7 @@ public final class QuotaCommands {
 
     /**
      * The open incident's {@code tp} when there is one; otherwise the vanilla teleport to the
-     * chunk centre, on top of the heightmap (CMD-02, maintainer's choice of 2026-12-08).
+     * chunk centre, on top of the heightmap, which needs the vanilla tp permission (CMD-02).
      */
     private static String teleportCommand(QuotaServer state, List<ServerLevel> levels, TopChunks.Entry entry) {
         Incident incident = state.counter().incidents().openIncident(entry.dimension(), entry.chunk(), entry.rule());

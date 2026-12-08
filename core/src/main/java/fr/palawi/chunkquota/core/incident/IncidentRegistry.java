@@ -105,24 +105,42 @@ public final class IncidentRegistry {
 
     /**
      * The registry for a reloaded config (CFG-02), with the incidents and ids of this one. An open
-     * incident follows its rule by name to its new index and limit; it closes when the new config
-     * has no rule of that name and kind.
+     * incident follows its rule by name to its new index and limit, and its close countdown starts
+     * or stops against the new limit. It closes when the new config has no rule of that name and
+     * kind, or when that rule no longer counts in its dimension (out of the rule's dimensions, or
+     * the dimension ignored), since no count would reach it any more.
      *
      * @param closed told of each incident closed this way, to log it
      */
     public IncidentRegistry reloaded(
-            RuleSet newRules, int newKeep, int newCloseAfterTicks, long tick, Consumer<Incident> closed) {
+            RuleSet newRules,
+            List<String> newIgnoredDimensions,
+            int newKeep,
+            int newCloseAfterTicks,
+            long tick,
+            Consumer<Incident> closed) {
         IncidentRegistry next = new IncidentRegistry(newRules, newKeep, newCloseAfterTicks);
         next.nextId = nextId;
         for (Incident incident : incidents) {
             if (incident.open()) {
                 int index = newRules.indexOf(incident.ruleName());
                 Rule old = rules.get(incident.rule());
-                if (index < 0 || newRules.get(index).kind() != old.kind()) {
+                if (index < 0
+                        || newRules.get(index).kind() != old.kind()
+                        || !newRules.get(index).appliesIn(incident.dimension())
+                        || newIgnoredDimensions.contains(incident.dimension())) {
                     incident.close(tick);
                     closed.accept(incident);
                 } else {
-                    incident.rekey(index, newRules.get(index).limit());
+                    int limit = newRules.get(index).limit();
+                    incident.rekey(index, limit);
+                    if (!incident.chunkUnloaded) {
+                        if (incident.count() > limit) {
+                            incident.underSinceTick = -1;
+                        } else if (incident.underSinceTick < 0) {
+                            incident.underSinceTick = tick;
+                        }
+                    }
                     next.open.computeIfAbsent(incident.dimension(), d -> new Long2ObjectOpenHashMap<>())
                             .computeIfAbsent(incident.chunk(), c -> new Incident[newRules.size()])[index] = incident;
                 }

@@ -9,6 +9,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
@@ -53,9 +54,15 @@ public final class Game {
         player.teleportTo(level, x, y, z, player.getYRot(), player.getXRot());
     }
 
-    /** The y above the highest motion-blocking block of a column. */
+    /** The y above the highest motion-blocking block of a column, its chunk loaded first. */
     public static int surface(ServerLevel level, int x, int z) {
+        level.getChunk(x >> 4, z >> 4);
         return level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+    }
+
+    /** False while {@code /tick freeze} holds the game. */
+    public static boolean runsNormally(MinecraftServer server) {
+        return server.tickRateManager().runsNormally();
     }
 
     /** A resource id already checked by the config ({@code namespace:path}). */

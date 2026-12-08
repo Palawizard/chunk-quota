@@ -8,6 +8,7 @@ import fr.palawi.chunkquota.core.alert.AlertLine.Part;
 import fr.palawi.chunkquota.core.count.ChunkKeys;
 import fr.palawi.chunkquota.core.incident.Incident;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -19,6 +20,15 @@ public final class CommandLines {
     private static final String PREFIX = "[" + ModInfo.MOD_NAME + "] ";
     private static final String COMMAND = "/" + ModInfo.MOD_ID;
 
+    /**
+     * Highest count to limit ratio first, then highest count, which puts a 0 of a limit of 0 (equal
+     * to any ratio by cross multiplication) after every count above 0.
+     */
+    private static final Comparator<AlertMessages.RuleCount> HIGHEST_RATIO_FIRST = (a, b) -> {
+        int byRatio = Long.compare((long) b.count() * a.limit(), (long) a.count() * b.limit());
+        return byRatio != 0 ? byRatio : Integer.compare(b.count(), a.count());
+    };
+
     private CommandLines() {}
 
     /** One line of {@code top}: a chunk, its rule over the others, and its teleport command. */
@@ -27,11 +37,15 @@ public final class CommandLines {
     /**
      * {@code status}.
      *
-     * @param configError the error of the config file, or null when it was read
+     * @param configError the error of the config file at startup, or null when it was read
+     * @param reloadError the error of the last reload, which kept the config in use, or null
      */
     public static List<AlertLine> status(
-            String version, String configError, int rules, int loadedChunks, int open, int kept) {
+            String version, String configError, String reloadError, int rules, int loadedChunks, int open, int kept) {
         String config = configError == null ? "config ok" : "config error, defaults in use: " + configError;
+        if (reloadError != null) {
+            config += "; last reload failed, config in use kept: " + reloadError;
+        }
         return List.of(
                 summary(ModInfo.versionLine(version) + ", " + config),
                 plain(rules + (rules == 1 ? " rule, " : " rules, ") + loadedChunks + " loaded chunks counted"),
@@ -68,7 +82,7 @@ public final class CommandLines {
     /** {@code here}: the rules that apply in the chunk, highest ratio first, at most 10. */
     public static List<AlertLine> here(String dimension, long chunk, List<AlertMessages.RuleCount> counts) {
         List<AlertMessages.RuleCount> sorted = new ArrayList<>(counts);
-        sorted.sort((a, b) -> Long.compare((long) b.count() * a.limit(), (long) a.count() * b.limit()));
+        sorted.sort(HIGHEST_RATIO_FIRST);
         List<AlertLine> lines = new ArrayList<>();
         lines.add(summary("Chunk " + ChunkKeys.x(chunk) + " " + ChunkKeys.z(chunk) + " in " + dimension
                 + (counts.isEmpty() ? ": no rule applies here" : "")));

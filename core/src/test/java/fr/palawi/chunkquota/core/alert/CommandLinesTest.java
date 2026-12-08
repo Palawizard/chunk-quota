@@ -48,14 +48,24 @@ class CommandLinesTest {
                         "[Chunk Quota] Chunk Quota 0.1.0, config ok",
                         "7 rules, 120 loaded chunks counted",
                         "2 open, 5 kept incidents, see /chunkquota list"),
-                texts(CommandLines.status("0.1.0", null, 7, 120, 2, 5)));
-        List<AlertLine> broken = CommandLines.status("0.1.0", "rules[0].limit: expected a whole number", 7, 0, 0, 0);
+                texts(CommandLines.status("0.1.0", null, null, 7, 120, 2, 5)));
+        List<AlertLine> broken =
+                CommandLines.status("0.1.0", "rules[0].limit: expected a whole number", null, 7, 0, 0, 0);
         assertEquals(
                 "[Chunk Quota] Chunk Quota 0.1.0, config error, defaults in use: rules[0].limit: expected a whole number",
                 broken.get(0).text());
         assertEquals(
                 new Click(ClickAction.RUN_COMMAND, "/chunkquota list"),
                 broken.get(2).parts().get(0).click());
+    }
+
+    @Test
+    void statusSaysALastReloadFailed() {
+        assertEquals(
+                "[Chunk Quota] Chunk Quota 0.1.0, config ok; last reload failed, config in use kept: rules must be a list of rules",
+                CommandLines.status("0.1.0", null, "rules must be a list of rules", 7, 120, 2, 5)
+                        .get(0)
+                        .text());
     }
 
     @Test
@@ -101,6 +111,16 @@ class CommandLinesTest {
         assertEquals(
                 List.of("[Chunk Quota] Chunk 0 0 in minecraft:the_end: no rule applies here"),
                 texts(CommandLines.here("minecraft:the_end", ChunkKeys.pack(0, 0), List.of())));
+    }
+
+    @Test
+    void hereSortsAZeroOfALimitOfZeroAsTheLowestRatio() {
+        List<RuleCount> counts =
+                List.of(new RuleCount("unused", 0, 0), new RuleCount("cows", 1, 40), new RuleCount("banned", 1, 0));
+        assertEquals(
+                List.of("banned 1/0", "cows 1/40", "unused 0/0"),
+                texts(CommandLines.here("minecraft:overworld", ChunkKeys.pack(0, 0), counts))
+                        .subList(1, 4));
     }
 
     @Test

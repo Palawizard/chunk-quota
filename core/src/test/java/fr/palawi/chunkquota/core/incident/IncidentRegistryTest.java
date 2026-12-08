@@ -231,7 +231,7 @@ class IncidentRegistryTest {
     @Test
     void aReloadKeepsTheIncidentsOfARuleByName() {
         Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
-        IncidentRegistry next = registry.reloaded(reloadedRules(), 200, CLOSE_AFTER, 10, closed::add);
+        IncidentRegistry next = registry.reloaded(reloadedRules(), List.of(), 200, CLOSE_AFTER, 10, closed::add);
         assertTrue(hoppers.open());
         assertEquals(1, hoppers.rule());
         assertEquals(40, hoppers.limit());
@@ -247,12 +247,68 @@ class IncidentRegistryTest {
     @Test
     void aReloadClosesTheIncidentsOfARuleGoneOrOfAnotherKind() {
         Incident cows = registry.update(OVERWORLD, CHUNK, COWS, 31, 0);
-        IncidentRegistry next = registry.reloaded(reloadedRules(), 200, CLOSE_AFTER, 10, closed::add);
+        IncidentRegistry next = registry.reloaded(reloadedRules(), List.of(), 200, CLOSE_AFTER, 10, closed::add);
         assertFalse(cows.open());
         assertEquals(10, cows.closedTick());
         assertEquals(List.of(cows), closed);
         assertEquals(0, next.openCount());
         assertSame(cows, next.get(cows.id()));
+    }
+
+    @Test
+    void aReloadClosesTheIncidentsOfARuleRemoved() throws Exception {
+        Incident cows = registry.update(OVERWORLD, CHUNK, COWS, 31, 0);
+        RuleSet hoppersOnly = RuleSet.read(Json.parse("""
+                [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 32}]
+                """), "rules");
+        IncidentRegistry next = registry.reloaded(hoppersOnly, List.of(), 200, CLOSE_AFTER, 10, closed::add);
+        assertFalse(cows.open());
+        assertEquals(10, cows.closedTick());
+        assertEquals(List.of(cows), closed);
+        assertEquals(0, next.openCount());
+    }
+
+    @Test
+    void aReloadClosesTheIncidentsOfADimensionTheRuleNoLongerCountsIn() throws Exception {
+        Incident overworld = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        Incident nether = registry.update(NETHER, CHUNK, HOPPERS, 33, 0);
+        RuleSet netherOnly = RuleSet.read(Json.parse("""
+                [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 32,
+                  "dimensions": ["minecraft:the_nether"]}]
+                """), "rules");
+        IncidentRegistry next = registry.reloaded(netherOnly, List.of(), 200, CLOSE_AFTER, 10, closed::add);
+        assertFalse(overworld.open());
+        assertTrue(nether.open());
+        next.reloaded(netherOnly, List.of(NETHER), 200, CLOSE_AFTER, 20, closed::add);
+        assertFalse(nether.open());
+        assertEquals(List.of(overworld, nether), closed);
+    }
+
+    @Test
+    void aReloadStartsOrStopsTheCloseCountdownAgainstTheNewLimit() {
+        Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 30, 100);
+        RuleSet lower = rulesWithHopperLimit(20);
+        IncidentRegistry next = registry.reloaded(lower, List.of(), 200, 10, 110, closed::add);
+        next.tick(100 + CLOSE_AFTER, closed::add);
+        assertTrue(hoppers.open(), "30 is over the new limit of 20");
+
+        IncidentRegistry raised = next.reloaded(rulesWithHopperLimit(40), List.of(), 200, 10, 200, closed::add);
+        raised.tick(209, closed::add);
+        assertTrue(hoppers.open());
+        raised.tick(210, closed::add);
+        assertFalse(hoppers.open(), "30 is under the new limit of 40 since the reload");
+    }
+
+    private static RuleSet rulesWithHopperLimit(int limit) {
+        try {
+            return RuleSet.read(Json.parse("""
+                    [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": %d},
+                     {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 30}]
+                    """.formatted(limit)), "rules");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

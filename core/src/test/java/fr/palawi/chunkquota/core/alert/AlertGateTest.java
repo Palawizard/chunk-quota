@@ -70,6 +70,18 @@ class AlertGateTest {
     }
 
     @Test
+    void aReloadKeepsTheFoldedLinesAndTheWindowButNotTheCooldowns() {
+        for (int i = 0; i < 10; i++) {
+            gate.offer(OVERWORLD, ChunkKeys.pack(i, 0), 0, 0, false);
+        }
+        assertEquals(FOLDED, gate.offer(OVERWORLD, CHUNK, 0, 5, false));
+        AlertGate next = gate.reloaded(COOLDOWN_TICKS, 10);
+        assertEquals(FOLDED, next.offer(OVERWORLD, ChunkKeys.pack(30, 0), 0, 6, false));
+        assertEquals(2, next.takeFolded(1200));
+        assertEquals(SEND, next.offer(OVERWORLD, ChunkKeys.pack(0, 0), 0, 1201, false));
+    }
+
+    @Test
     void refusesWrongSettings() {
         assertThrows(IllegalArgumentException.class, () -> new AlertGate(-1, 10));
         assertThrows(IllegalArgumentException.class, () -> new AlertGate(0, 0));

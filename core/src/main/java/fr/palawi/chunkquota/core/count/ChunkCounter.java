@@ -50,15 +50,18 @@ public final class ChunkCounter<B, E> {
     /**
      * The counter for a reloaded config (CFG-02): every dimension seen so far keeps its loaded
      * chunks and the counts of the rules kept by name and kind, which the next recount checks.
+     *
+     * @param newOpened told of the incidents the new counter opens
      */
     public ChunkCounter<B, E> reloaded(
             RuleSet newRules,
             RuleMatcher<B> newBlockMatcher,
             RuleMatcher<E> newEntityMatcher,
             IncidentRegistry newIncidents,
-            List<String> newIgnoredDimensions) {
+            List<String> newIgnoredDimensions,
+            Opened newOpened) {
         ChunkCounter<B, E> next = new ChunkCounter<>(
-                newRules, newBlockMatcher, newEntityMatcher, newIncidents, newIgnoredDimensions, opened);
+                newRules, newBlockMatcher, newEntityMatcher, newIncidents, newIgnoredDimensions, newOpened);
         int[] newIndexOfOld = new int[rules.size()];
         for (int old = 0; old < rules.size(); old++) {
             int index = newRules.indexOf(rules.get(old).name());
