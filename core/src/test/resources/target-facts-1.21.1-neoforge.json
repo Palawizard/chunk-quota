@@ -225,6 +225,443 @@
         "minecraft:mob_interactable_doors",
         "minecraft:wooden_doors"
       ]
+    },
+    "minecraft:bedrock": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:blocks_wind_charge_explosions",
+        "minecraft:dragon_immune",
+        "minecraft:features_cannot_replace",
+        "minecraft:geode_invalid_blocks",
+        "minecraft:infiniburn_end",
+        "minecraft:lava_pool_stone_cannot_replace",
+        "minecraft:wither_immune"
+      ]
+    },
+    "minecraft:deepslate": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_bearing_ground/deepslate",
+        "c:stones",
+        "minecraft:ancient_city_replaceable",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:base_stone_overworld",
+        "minecraft:deepslate_ore_replaceables",
+        "minecraft:dripstone_replaceable_blocks",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/pickaxe",
+        "minecraft:moss_replaceable",
+        "minecraft:nether_carver_replaceables",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen"
+      ]
+    },
+    "minecraft:tuff": {
+      "blockEntity": false,
+      "tags": [
+        "c:stones",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:base_stone_overworld",
+        "minecraft:deepslate_ore_replaceables",
+        "minecraft:dripstone_replaceable_blocks",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/pickaxe",
+        "minecraft:moss_replaceable",
+        "minecraft:nether_carver_replaceables",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen"
+      ]
+    },
+    "minecraft:deepslate_redstone_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/dense",
+        "c:ores",
+        "c:ores/redstone",
+        "c:ores_in_ground/deepslate",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_stone_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_iron_tool",
+        "minecraft:redstone_ores"
+      ]
+    },
+    "minecraft:deepslate_diamond_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/singular",
+        "c:ores",
+        "c:ores/diamond",
+        "c:ores_in_ground/deepslate",
+        "minecraft:diamond_ores",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_stone_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_iron_tool"
+      ]
+    },
+    "minecraft:deepslate_gold_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/singular",
+        "c:ores",
+        "c:ores/gold",
+        "c:ores_in_ground/deepslate",
+        "minecraft:gold_ores",
+        "minecraft:guarded_by_piglins",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_stone_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_iron_tool"
+      ]
+    },
+    "minecraft:deepslate_lapis_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/dense",
+        "c:ores",
+        "c:ores/lapis",
+        "c:ores_in_ground/deepslate",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:lapis_ores",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_stone_tool"
+      ]
+    },
+    "minecraft:gravel": {
+      "blockEntity": false,
+      "tags": [
+        "c:gravels",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:bamboo_plantable_on",
+        "minecraft:enderman_holdable",
+        "minecraft:goats_spawnable_on",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/shovel",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen",
+        "minecraft:trail_ruins_replaceable"
+      ]
+    },
+    "minecraft:clay": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:axolotls_spawnable_on",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:big_dripleaf_placeable",
+        "minecraft:enderman_holdable",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/shovel",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen",
+        "minecraft:small_dripleaf_placeable"
+      ]
+    },
+    "minecraft:deepslate_iron_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/singular",
+        "c:ores",
+        "c:ores/iron",
+        "c:ores_in_ground/deepslate",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:iron_ores",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_stone_tool",
+        "minecraft:overworld_carver_replaceables"
+      ]
+    },
+    "minecraft:air": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:air",
+        "minecraft:enchantment_power_transmitter",
+        "minecraft:parrots_spawnable_on",
+        "minecraft:replaceable"
+      ]
+    },
+    "minecraft:water": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:enchantment_power_transmitter",
+        "minecraft:geode_invalid_blocks",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:replaceable",
+        "minecraft:replaceable_by_trees"
+      ]
+    },
+    "minecraft:big_dripleaf": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:frog_prefer_jump_to",
+        "minecraft:mineable/axe",
+        "minecraft:sword_efficient"
+      ]
+    },
+    "minecraft:cave_vines": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:bee_growables",
+        "minecraft:cave_vines",
+        "minecraft:climbable",
+        "minecraft:fall_damage_resetting",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/axe",
+        "minecraft:moss_replaceable",
+        "minecraft:sword_efficient"
+      ]
+    },
+    "minecraft:cave_vines_plant": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:bee_growables",
+        "minecraft:cave_vines",
+        "minecraft:climbable",
+        "minecraft:fall_damage_resetting",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/axe",
+        "minecraft:moss_replaceable",
+        "minecraft:sword_efficient"
+      ]
+    },
+    "minecraft:glow_lichen": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:enchantment_power_transmitter",
+        "minecraft:inside_step_sound_blocks",
+        "minecraft:mineable/axe",
+        "minecraft:replaceable",
+        "minecraft:replaceable_by_trees",
+        "minecraft:sword_efficient"
+      ]
+    },
+    "minecraft:deepslate_copper_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/dense",
+        "c:ores",
+        "c:ores/copper",
+        "c:ores_in_ground/deepslate",
+        "minecraft:copper_ores",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_stone_tool",
+        "minecraft:overworld_carver_replaceables"
+      ]
+    },
+    "minecraft:diorite": {
+      "blockEntity": false,
+      "tags": [
+        "c:stones",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:base_stone_overworld",
+        "minecraft:dripstone_replaceable_blocks",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/pickaxe",
+        "minecraft:moss_replaceable",
+        "minecraft:nether_carver_replaceables",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen",
+        "minecraft:stone_ore_replaceables"
+      ]
+    },
+    "minecraft:granite": {
+      "blockEntity": false,
+      "tags": [
+        "c:stones",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:base_stone_overworld",
+        "minecraft:dripstone_replaceable_blocks",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/pickaxe",
+        "minecraft:moss_replaceable",
+        "minecraft:nether_carver_replaceables",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen",
+        "minecraft:stone_ore_replaceables"
+      ]
+    },
+    "minecraft:andesite": {
+      "blockEntity": false,
+      "tags": [
+        "c:stones",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:base_stone_overworld",
+        "minecraft:dripstone_replaceable_blocks",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/pickaxe",
+        "minecraft:moss_replaceable",
+        "minecraft:nether_carver_replaceables",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen",
+        "minecraft:stone_ore_replaceables"
+      ]
+    },
+    "minecraft:iron_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/singular",
+        "c:ores",
+        "c:ores/iron",
+        "c:ores_in_ground/stone",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:iron_ores",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_stone_tool",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:snaps_goat_horn"
+      ]
+    },
+    "minecraft:redstone_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/dense",
+        "c:ores",
+        "c:ores/redstone",
+        "c:ores_in_ground/stone",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_stone_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_iron_tool",
+        "minecraft:redstone_ores"
+      ]
+    },
+    "minecraft:copper_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/dense",
+        "c:ores",
+        "c:ores/copper",
+        "c:ores_in_ground/stone",
+        "minecraft:copper_ores",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_stone_tool",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:snaps_goat_horn"
+      ]
+    },
+    "minecraft:dirt": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:azalea_grows_on",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:bamboo_plantable_on",
+        "minecraft:big_dripleaf_placeable",
+        "minecraft:convertable_to_mud",
+        "minecraft:dead_bush_may_place_on",
+        "minecraft:dirt",
+        "minecraft:enderman_holdable",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/shovel",
+        "minecraft:moss_replaceable",
+        "minecraft:nether_carver_replaceables",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen",
+        "minecraft:sniffer_diggable_block"
+      ]
+    },
+    "minecraft:coal_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/singular",
+        "c:ores",
+        "c:ores/coal",
+        "c:ores_in_ground/stone",
+        "minecraft:coal_ores",
+        "minecraft:mineable/pickaxe",
+        "minecraft:snaps_goat_horn"
+      ]
+    },
+    "minecraft:lapis_ore": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_rates/dense",
+        "c:ores",
+        "c:ores/lapis",
+        "c:ores_in_ground/stone",
+        "minecraft:incorrect_for_gold_tool",
+        "minecraft:incorrect_for_wooden_tool",
+        "minecraft:lapis_ores",
+        "minecraft:mineable/pickaxe",
+        "minecraft:needs_stone_tool"
+      ]
+    },
+    "minecraft:seagrass": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:enchantment_power_transmitter",
+        "minecraft:replaceable",
+        "minecraft:replaceable_by_trees",
+        "minecraft:underwater_bonemeals"
+      ]
+    },
+    "minecraft:tall_seagrass": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:enchantment_power_transmitter",
+        "minecraft:replaceable",
+        "minecraft:replaceable_by_trees"
+      ]
+    },
+    "minecraft:sand": {
+      "blockEntity": false,
+      "tags": [
+        "c:sands",
+        "c:sands/colorless",
+        "minecraft:azalea_grows_on",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:bamboo_plantable_on",
+        "minecraft:camel_sand_step_sound_blocks",
+        "minecraft:dead_bush_may_place_on",
+        "minecraft:enderman_holdable",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/shovel",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:rabbits_spawnable_on",
+        "minecraft:sand",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen",
+        "minecraft:smelts_to_glass"
+      ]
+    },
+    "minecraft:dispenser": {
+      "blockEntity": true,
+      "tags": [
+        "minecraft:mineable/pickaxe"
+      ]
+    },
+    "minecraft:redstone_block": {
+      "blockEntity": false,
+      "tags": [
+        "c:storage_blocks",
+        "c:storage_blocks/redstone",
+        "minecraft:mineable/pickaxe"
+      ]
+    },
+    "minecraft:shulker_box": {
+      "blockEntity": true,
+      "tags": [
+        "minecraft:guarded_by_piglins",
+        "minecraft:mineable/pickaxe",
+        "minecraft:shulker_boxes"
+      ]
     }
   }
 }

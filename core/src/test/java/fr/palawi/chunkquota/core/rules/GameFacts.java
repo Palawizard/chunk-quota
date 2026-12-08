@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,12 +17,13 @@ import java.util.Set;
  * {@code target-facts-1.21.1-neoforge.json}: registry ids, tags with nested tags resolved, mob
  * categories, and which blocks hold a block entity, taken from the game's sources and data.
  */
-final class GameFacts {
+public final class GameFacts {
     /** One block or entity type; tests use it as the band's key, compared by identity. */
-    record Type(String id, String category, boolean blockEntity, Set<String> tags) {}
+    public record Type(String id, String category, boolean blockEntity, Set<String> tags) {}
 
     static final Map<String, Type> ENTITY_TYPES;
     static final Map<String, Type> BLOCKS;
+    private static final Map<String, Type> STATES = new HashMap<>();
 
     static {
         try (InputStream in = GameFacts.class.getResourceAsStream("/target-facts-1.21.1-neoforge.json")) {
@@ -54,12 +56,26 @@ final class GameFacts {
         return out;
     }
 
-    static Type entity(String id) {
+    public static Type entity(String id) {
         return require(ENTITY_TYPES, id);
     }
 
-    static Type block(String id) {
+    public static Type block(String id) {
         return require(BLOCKS, id);
+    }
+
+    /**
+     * A block state written as {@code minecraft:water[level=0]}, with its block's facts. Each call
+     * with the same text gives the same object, as the game has one instance per state.
+     */
+    public static Type state(String state) {
+        return STATES.computeIfAbsent(state, text -> {
+            Type block = BLOCKS.get(text.split("\\[")[0]);
+            if (block == null) {
+                throw new IllegalArgumentException("no block of " + text + " in the fixture");
+            }
+            return new Type(block.id(), block.category(), block.blockEntity(), block.tags());
+        });
     }
 
     private static Type require(Map<String, Type> types, String id) {
@@ -71,8 +87,8 @@ final class GameFacts {
     }
 
     /** Facts as a band gives them, counting how often the matcher asks for each key. */
-    static final class Facts implements TargetFacts<Type> {
-        final Map<Type, Integer> asked = new IdentityHashMap<>();
+    public static final class Facts implements TargetFacts<Type> {
+        public final Map<Type, Integer> asked = new IdentityHashMap<>();
 
         @Override
         public String id(Type key) {

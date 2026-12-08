@@ -23,6 +23,7 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 | `fr.palawi.chunkquota.core` | `core/` | logic with no Minecraft class: today the mod identity and its log and command lines |
 | `fr.palawi.chunkquota.core.config` | `core/` | the small JSON reader and writer of the config file, copied from the maintainer's mod Chunk Pruner |
 | `fr.palawi.chunkquota.core.rules` | `core/` | rules read from the config, their matching and its cache, the exemption model |
+| `fr.palawi.chunkquota.core.count` | `core/` | chunk keys, tallies per chunk and rule, palette count aggregation, recount schedule |
 | `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
 | `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins, listed in `chunkquota.mixins.json` |
 | `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint |
@@ -53,11 +54,17 @@ Facts seen in the spike: `/give` adds an item entity and discards it at once; pl
 
 The matching tests run on `core/src/test/resources/target-facts-1.21.1-neoforge.json`: real ids, tags (nested tags resolved), mob categories and block entity holders of a few types, taken from the NeoForge 21.1.268 sources and data.
 
+## Counting
+
+`ChunkKeys` packs chunk coordinates like the game's `ChunkPos.asLong` (`CNT-05`, tested against values printed by the game). A `ChunkTallies` holds, for one dimension and one kind, a fastutil map from chunk key to an array of one count per rule plus their total: an update is a map lookup and a few array writes, and a chunk whose total falls to zero leaves the map. Block tallies are set when a chunk loads, from the game's per-section palette count summed by `PaletteCounts`, then follow every block change (old state minus one, new state plus one) and are dropped when the chunk unloads. Entity tallies follow adds, removals and chunk changes, so unloaded entities leave by their own removal. A count never goes below zero; the recount fixes any drift. `RecountSchedule` starts a pass every `recount.seconds` (or when the previous pass ends, if later) over the chunks loaded at its start, at most `recount.chunksPerTick` a tick.
+
+The aggregation test runs on `core/src/test/resources/chunk-251-251-1.21.1.json`: the palette states and counts of every section of one chunk of the smoke test world, read from its region file.
+
 ## Planned components
 
 The SPEC requirements map to these parts, added as they are implemented:
 
-- Core: per-chunk tallies keyed by packed chunk longs in fastutil maps (`CNT`), incidents and their hysteresis (`INC`, `ALR-02`), alert cooldown and server-wide cap (`ALR-03`), the alert message model, and the config reader (`CFG`).
+- Core: incidents and their hysteresis (`INC`, `ALR-02`), alert cooldown and server-wide cap (`ALR-03`), the alert message model, and the config reader (`CFG`).
 - Bands: the counting fed by the game hooks above; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
 
 ## Performance and measurements
