@@ -105,4 +105,16 @@ class RecountScheduleTest {
         assertTrue(schedule.tick(List::<String>of, recounted::add));
         assertFalse(schedule.running());
     }
+
+    @Test
+    void aPassAskedSoonStartsAtTheNextTick() {
+        RecountSchedule<String> schedule = new RecountSchedule<>(100, 10);
+        schedule.passSoon();
+        tick(schedule, 1);
+        assertEquals(loaded, recounted);
+        tick(schedule, 99);
+        assertEquals(5, recounted.size());
+        tick(schedule, 1);
+        assertEquals(10, recounted.size());
+    }
 }

@@ -92,7 +92,7 @@ class DimensionCountsTest {
         assertArrayEquals(new int[0], hopper(end));
         assertArrayEquals(new int[0], end.entityRules(entity("cow")));
         end.chunkLoaded(CHUNK, counts(5, 0, 5, 5), 0);
-        assertFalse(end.loaded(CHUNK));
+        assertTrue(end.loaded(CHUNK));
         assertEquals(0, end.count(CHUNK, hoppers));
         assertEquals(List.of(), opened);
     }
@@ -246,5 +246,45 @@ class DimensionCountsTest {
         assertFalse(overworld.recounted(CHUNK, counts(5, 0, 5, 0), counts(0, 5, 0, 0), 10));
         assertEquals(0, overworld.count(CHUNK, hoppers));
         assertEquals(List.of(), opened);
+    }
+
+    @Test
+    void aReloadKeepsTheLoadedChunksAndTheCountsOfTheRulesKept() throws JsonException {
+        overworld.chunkLoaded(CHUNK, counts(2, 0, 2, 0), 0);
+        overworld.entityAdded(CHUNK, cow(), 0, 70, 0, 0);
+        RuleSet next = RuleSet.read(Json.parse("""
+                        [
+                          {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 5},
+                          {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 9}
+                        ]
+                        """), "rules");
+        ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = counter.reloaded(
+                next,
+                next.matcher(RuleKind.BLOCKS, facts),
+                next.matcher(RuleKind.ENTITIES, facts),
+                incidents.reloaded(next, 200, CLOSE_AFTER, 1, incident -> {}),
+                List.of());
+        DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension(OVERWORLD);
+        assertTrue(after.loaded(CHUNK));
+        assertEquals(1, after.count(CHUNK, 0));
+        assertEquals(2, after.count(CHUNK, 1));
+    }
+
+    @Test
+    void anIgnoredDimensionKnowsItsLoadedChunksForAReloadThatCountsIt() {
+        DimensionCounts<GameFacts.Type, GameFacts.Type> end = counter.dimension("minecraft:the_end");
+        end.chunkLoaded(CHUNK, counts(5, 0, 5, 0), 0);
+        assertEquals(0, end.count(CHUNK, hoppers));
+        ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = counter.reloaded(
+                rules,
+                rules.matcher(RuleKind.BLOCKS, facts),
+                rules.matcher(RuleKind.ENTITIES, facts),
+                incidents.reloaded(rules, 200, CLOSE_AFTER, 1, incident -> {}),
+                List.of());
+        DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension("minecraft:the_end");
+        assertFalse(after.ignored());
+        assertTrue(after.loaded(CHUNK));
+        assertTrue(after.recounted(CHUNK, counts(5, 0, 5, 0), null, 2));
+        assertEquals(5, after.count(CHUNK, hoppers));
     }
 }

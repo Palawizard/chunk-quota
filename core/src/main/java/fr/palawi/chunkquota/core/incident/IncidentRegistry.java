@@ -1,5 +1,6 @@
 package fr.palawi.chunkquota.core.incident;
 
+import fr.palawi.chunkquota.core.rules.Rule;
 import fr.palawi.chunkquota.core.rules.RuleSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
@@ -100,6 +101,36 @@ public final class IncidentRegistry {
         Long2ObjectOpenHashMap<Incident[]> chunks = open.get(dimension);
         Incident[] byRule = chunks == null ? null : chunks.get(chunk);
         return byRule == null ? new Incident[0] : byRule;
+    }
+
+    /**
+     * The registry for a reloaded config (CFG-02), with the incidents and ids of this one. An open
+     * incident follows its rule by name to its new index and limit; it closes when the new config
+     * has no rule of that name and kind.
+     *
+     * @param closed told of each incident closed this way, to log it
+     */
+    public IncidentRegistry reloaded(
+            RuleSet newRules, int newKeep, int newCloseAfterTicks, long tick, Consumer<Incident> closed) {
+        IncidentRegistry next = new IncidentRegistry(newRules, newKeep, newCloseAfterTicks);
+        next.nextId = nextId;
+        for (Incident incident : incidents) {
+            if (incident.open()) {
+                int index = newRules.indexOf(incident.ruleName());
+                Rule old = rules.get(incident.rule());
+                if (index < 0 || newRules.get(index).kind() != old.kind()) {
+                    incident.close(tick);
+                    closed.accept(incident);
+                } else {
+                    incident.rekey(index, newRules.get(index).limit());
+                    next.open.computeIfAbsent(incident.dimension(), d -> new Long2ObjectOpenHashMap<>())
+                            .computeIfAbsent(incident.chunk(), c -> new Incident[newRules.size()])[index] = incident;
+                }
+            }
+            next.incidents.add(incident);
+        }
+        next.dropClosedPastKeep();
+        return next;
     }
 
     /** Closes the incidents whose chunk stayed at or under the limit long enough. */

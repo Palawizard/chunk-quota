@@ -60,6 +60,11 @@ public final class RecountSchedule<T> {
         return false;
     }
 
+    /** Starts the next pass at the next tick, or as soon as the pass under way ends. */
+    public void passSoon() {
+        ticksToNextPass = 1;
+    }
+
     /** Whether a pass is under way. */
     public boolean running() {
         return next < pass.size();

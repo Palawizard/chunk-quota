@@ -47,6 +47,32 @@ public final class ChunkCounter<B, E> {
         this.opened = opened;
     }
 
+    /**
+     * The counter for a reloaded config (CFG-02): every dimension seen so far keeps its loaded
+     * chunks and the counts of the rules kept by name and kind, which the next recount checks.
+     */
+    public ChunkCounter<B, E> reloaded(
+            RuleSet newRules,
+            RuleMatcher<B> newBlockMatcher,
+            RuleMatcher<E> newEntityMatcher,
+            IncidentRegistry newIncidents,
+            List<String> newIgnoredDimensions) {
+        ChunkCounter<B, E> next = new ChunkCounter<>(
+                newRules, newBlockMatcher, newEntityMatcher, newIncidents, newIgnoredDimensions, opened);
+        int[] newIndexOfOld = new int[rules.size()];
+        for (int old = 0; old < rules.size(); old++) {
+            int index = newRules.indexOf(rules.get(old).name());
+            newIndexOfOld[old] =
+                    index >= 0 && newRules.get(index).kind() == rules.get(old).kind() ? index : -1;
+        }
+        for (DimensionCounts<B, E> dimension : dimensions.values()) {
+            String id = dimension.id();
+            next.dimensions.put(
+                    id, new DimensionCounts<>(next, id, next.ignoredDimensions.contains(id), dimension, newIndexOfOld));
+        }
+        return next;
+    }
+
     /** The counts of a dimension, made on first use; the band keeps the handle per level. */
     public DimensionCounts<B, E> dimension(String id) {
         return dimensions.computeIfAbsent(id, d -> new DimensionCounts<>(this, d, ignoredDimensions.contains(d)));

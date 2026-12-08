@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.palawi.chunkquota.core.config.Json;
@@ -213,5 +214,44 @@ class IncidentRegistryTest {
         incident.addAction("removed 8 hoppers");
         assertEquals("120 64 -340", incident.position().toString());
         assertEquals(List.of("removed 8 hoppers"), incident.actions());
+    }
+
+    private static RuleSet reloadedRules() {
+        try {
+            return RuleSet.read(Json.parse("""
+                            [{"name": "chests", "kind": "blocks", "targets": ["minecraft:chest"], "limit": 4},
+                             {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 40},
+                             {"name": "cows", "kind": "blocks", "targets": ["minecraft:cow_spawn_egg"], "limit": 1}]
+                            """), "rules");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void aReloadKeepsTheIncidentsOfARuleByName() {
+        Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        IncidentRegistry next = registry.reloaded(reloadedRules(), 200, CLOSE_AFTER, 10, closed::add);
+        assertTrue(hoppers.open());
+        assertEquals(1, hoppers.rule());
+        assertEquals(40, hoppers.limit());
+        assertSame(hoppers, next.get(hoppers.id()));
+        assertNull(next.update(OVERWORLD, CHUNK, 1, 41, 20));
+        assertEquals(41, hoppers.count());
+        next.update(OVERWORLD, CHUNK, 1, 40, 30);
+        next.tick(30 + CLOSE_AFTER, closed::add);
+        assertEquals(List.of(hoppers), closed);
+        assertEquals(2, next.update(OVERWORLD, CHUNK, 0, 5, 40).id());
+    }
+
+    @Test
+    void aReloadClosesTheIncidentsOfARuleGoneOrOfAnotherKind() {
+        Incident cows = registry.update(OVERWORLD, CHUNK, COWS, 31, 0);
+        IncidentRegistry next = registry.reloaded(reloadedRules(), 200, CLOSE_AFTER, 10, closed::add);
+        assertFalse(cows.open());
+        assertEquals(10, cows.closedTick());
+        assertEquals(List.of(cows), closed);
+        assertEquals(0, next.openCount());
+        assertSame(cows, next.get(cows.id()));
     }
 }

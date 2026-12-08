@@ -36,11 +36,24 @@ public final class DimensionCounts<B, E> {
     private final int[] entityRulesHere;
     private final ChunkTallies blocks;
     private final ChunkTallies entities;
-    private final LongOpenHashSet loaded = new LongOpenHashSet();
+    private final LongOpenHashSet loaded;
     private final Reference2ObjectOpenHashMap<int[], int[]> narrowed = new Reference2ObjectOpenHashMap<>();
     private final int[] scratch;
 
     DimensionCounts(ChunkCounter<B, E> counter, String id, boolean ignored) {
+        this(counter, id, ignored, null, null);
+    }
+
+    /**
+     * The counts after a config reload: the loaded chunks of {@code previous}, and its counts of
+     * the rules kept, moved to their new index ({@code newIndexOfOld}, -1 for a rule dropped).
+     */
+    DimensionCounts(
+            ChunkCounter<B, E> counter,
+            String id,
+            boolean ignored,
+            DimensionCounts<B, E> previous,
+            int[] newIndexOfOld) {
         this.counter = counter;
         this.id = id;
         this.ignored = ignored;
@@ -60,8 +73,14 @@ public final class DimensionCounts<B, E> {
         everyRule = every;
         blockRulesHere = blockRules.toIntArray();
         entityRulesHere = entityRules.toIntArray();
-        blocks = new ChunkTallies(rules.size());
-        entities = new ChunkTallies(rules.size());
+        if (previous == null || ignored || previous.ignored) {
+            blocks = new ChunkTallies(rules.size());
+            entities = new ChunkTallies(rules.size());
+        } else {
+            blocks = previous.blocks.remapped(newIndexOfOld, rules.size());
+            entities = previous.entities.remapped(newIndexOfOld, rules.size());
+        }
+        loaded = previous == null ? new LongOpenHashSet() : new LongOpenHashSet(previous.loaded);
         scratch = new int[rules.size()];
     }
 
@@ -98,11 +117,11 @@ public final class DimensionCounts<B, E> {
      * incidents hear of it first, then get the counts of its block rules.
      */
     public void chunkLoaded(long chunk, int[] blockCounts, long tick) {
+        loaded.add(chunk);
         if (ignored) {
             return;
         }
         counter.incidents.loaded(id, chunk);
-        loaded.add(chunk);
         blocks.set(chunk, masked(blockCounts, blockRulesHere));
         for (int rule : blockRulesHere) {
             report(chunk, rule, blocks.count(chunk, rule), tick, null);
@@ -111,7 +130,7 @@ public final class DimensionCounts<B, E> {
 
     /** A chunk unloaded: its counts are dropped and its incidents wait for it to load again. */
     public void chunkUnloaded(long chunk) {
-        if (ignored || !loaded.remove(chunk)) {
+        if (!loaded.remove(chunk) || ignored) {
             return;
         }
         blocks.drop(chunk);
@@ -209,11 +228,19 @@ public final class DimensionCounts<B, E> {
         return tallies.count(chunk, rule);
     }
 
+    /** Gives every chunk whose count of {@code rule} is above zero. */
+    public void forEachCount(int rule, ChunkTallies.ChunkCount consumer) {
+        (counter.rules.get(rule).kind() == RuleKind.BLOCKS ? blocks : entities).forEachCount(rule, consumer);
+    }
+
     public boolean loaded(long chunk) {
         return loaded.contains(chunk);
     }
 
-    /** The loaded chunks; a live view, to copy before the chunks can change. */
+    /**
+     * The loaded chunks, kept in an ignored dimension too, so a reload that stops ignoring it
+     * knows them; a live view, to copy before the chunks can change.
+     */
     public LongSet loadedChunks() {
         return LongSets.unmodifiable(loaded);
     }
