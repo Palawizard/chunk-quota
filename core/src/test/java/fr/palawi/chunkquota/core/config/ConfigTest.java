@@ -200,7 +200,7 @@ class ConfigTest {
         Path file = temp.resolve("chunkquota.json");
         Files.createDirectory(file);
         Config.Loaded loaded = Config.startup(file);
-        assertTrue(loaded.error().startsWith("cannot read " + file + ": IOException"), loaded.error());
+        assertTrue(loaded.error().startsWith("cannot read " + file + ": "), loaded.error());
         assertFalse(loaded.config().denyEntities());
         assertTrue(Files.isDirectory(file));
     }

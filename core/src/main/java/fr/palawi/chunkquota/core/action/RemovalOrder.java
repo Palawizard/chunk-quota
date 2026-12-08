@@ -23,7 +23,7 @@ public final class RemovalOrder {
     private RemovalOrder() {}
 
     /**
-     * The entities to remove, by UUID.
+     * The excess entities to remove, lowest UUID first.
      *
      * @param counted the counted entities of the rule in the chunk (exempt ones left out)
      */
