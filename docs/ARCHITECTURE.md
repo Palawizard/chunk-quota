@@ -120,4 +120,10 @@ The SPEC requirements map to these parts, added as they are implemented:
 
 ## Performance and measurements
 
-No measurement yet. `PERF-01` results will be recorded here.
+`scripts/perf-measure.ps1` measures `PERF-01` on the server that `scripts/prod-smoke.ps1` installed, copied to `build/perf`. It makes a reference world once, without the mod: the chunks 0 0 to 4 4, forced loaded, each with 64 hoppers and 60 cows in a barrier pen, mob spawning, daylight and weather cycles off, and a spawn chunk radius of 20, so a boot loads 1681 pregenerated chunks before its `Done` line. The mod runs on its default config, the starter rules: each scene chunk is at the farm animal limit (60) and over the hopper limit (48), so 25 incidents are open. Load time is the `Done (N s)` of a boot on a fresh copy of the world, 3 boots per mode taking turns; tick time is one boot per mode, 1 minute of warm-up, then 3 runs of 2 minutes, each the mean of `/neoforge tps` (Overall, a mean of the last 100 ticks) read every 5 s. Each result is the median run.
+
+| Date | Commit | Machine | Mean tick time without / with the mod | Area load time without / with the mod |
+|---|---|---|---|---|
+| 2026-12-08 | c4935c4 | Intel Core i7-13650HX (20 threads), heap 4 GB, OpenJDK 21.0.13, NeoForge 21.1.268 | 19.578 / 19.374 ms (-1.0 %; runs 19.578, 19.853, 19.385 / 19.374, 19.566, 19.350) | 1.705 / 1.726 s (+1.2 %; runs 1.693, 1.749, 1.705 / 1.721, 1.746, 1.726) |
+
+Both differences are within the spread of the runs of one mode.
