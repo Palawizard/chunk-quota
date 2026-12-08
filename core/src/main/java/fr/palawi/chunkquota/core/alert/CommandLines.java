@@ -39,10 +39,21 @@ public final class CommandLines {
      *
      * @param configError the error of the config file at startup, or null when it was read
      * @param reloadError the error of the last reload, which kept the config in use, or null
+     * @param unknownTargets the targets of the config in use that name nothing the game knows
      */
     public static List<AlertLine> status(
-            String version, String configError, String reloadError, int rules, int loadedChunks, int open, int kept) {
+            String version,
+            String configError,
+            String reloadError,
+            List<String> unknownTargets,
+            int rules,
+            int loadedChunks,
+            int open,
+            int kept) {
         String config = configError == null ? "config ok" : "config error, defaults in use: " + configError;
+        if (!unknownTargets.isEmpty()) {
+            config += "; " + unknownTargetsText(unknownTargets);
+        }
         if (reloadError != null) {
             config += "; last reload failed, config in use kept: " + reloadError;
         }
@@ -131,11 +142,27 @@ public final class CommandLines {
         return summary(on ? "Alerts on" : "Alerts off");
     }
 
-    public static AlertLine reloaded(int rules, int closed) {
-        return summary("Config reloaded: " + rules + (rules == 1 ? " rule" : " rules")
+    /**
+     * @param closed the incidents the new config closed: rule removed or of another kind, or its
+     *     dimension no longer counted
+     * @param wroteDefaults whether the file was missing, so the defaults were written and apply
+     */
+    public static AlertLine reloaded(int rules, int closed, boolean wroteDefaults) {
+        return summary((wroteDefaults ? "Config file missing, defaults written and" : "Config") + " reloaded: "
+                + rules + (rules == 1 ? " rule" : " rules")
                 + (closed == 0
                         ? ""
-                        : ", " + closed + (closed == 1 ? " incident" : " incidents") + " of removed rules closed"));
+                        : ", " + closed + (closed == 1 ? " incident" : " incidents") + " closed by the new config"));
+    }
+
+    /** {@code rule target, rule target}: the targets that match nothing, for status and the log. */
+    public static String unknownTargetsText(List<String> unknownTargets) {
+        return (unknownTargets.size() == 1 ? "1 target matches" : unknownTargets.size() + " targets match")
+                + " nothing: " + String.join(", ", unknownTargets);
+    }
+
+    public static AlertLine dimensionNotLoaded(Incident incident) {
+        return plain("Incident #" + incident.id() + " is in " + incident.dimension() + ", which is not loaded");
     }
 
     public static AlertLine reloadFailed(String error) {

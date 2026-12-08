@@ -21,6 +21,20 @@ class RuleSetTest {
     }
 
     @Test
+    void unknownTargetsNamesTheIdsAndTagsTheGameDoesNotKnow() throws JsonException {
+        RuleSet rules = read("""
+                [
+                  {"name": "beds", "kind": "blocks", "targets": ["minecraft:hoppers", "#minecraft:beds", "block_entities"], "limit": 4},
+                  {"name": "cows", "kind": "entities", "targets": ["minecraft:cow", "#minecraft:cowz", "somemod:yak"], "limit": 4}
+                ]
+                """);
+        GameFacts.Facts facts = new GameFacts.Facts();
+        assertEquals(
+                List.of("beds minecraft:hoppers", "cows #minecraft:cowz", "cows somemod:yak"),
+                rules.unknownTargets(facts, facts));
+    }
+
+    @Test
     void readsEveryKindOfTarget() throws JsonException {
         RuleSet rules = read("""
                 [

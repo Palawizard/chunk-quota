@@ -26,4 +26,16 @@ final class EntityTypeFacts implements TargetFacts<EntityType<?>> {
     public boolean inGroup(EntityType<?> type, String group) {
         return type.getCategory().getName().equals(group);
     }
+
+    @Override
+    public boolean knownId(String id) {
+        return BuiltInRegistries.ENTITY_TYPE.containsKey(Game.id(id));
+    }
+
+    @Override
+    public boolean knownTag(String tag) {
+        return BuiltInRegistries.ENTITY_TYPE
+                .getTag(TagKey.create(Registries.ENTITY_TYPE, Game.id(tag)))
+                .isPresent();
+    }
 }

@@ -26,4 +26,16 @@ final class BlockStateFacts implements TargetFacts<BlockState> {
     public boolean inGroup(BlockState state, String group) {
         return group.equals("block_entities") && state.hasBlockEntity();
     }
+
+    @Override
+    public boolean knownId(String id) {
+        return BuiltInRegistries.BLOCK.containsKey(Game.id(id));
+    }
+
+    @Override
+    public boolean knownTag(String tag) {
+        return BuiltInRegistries.BLOCK
+                .getTag(TagKey.create(Registries.BLOCK, Game.id(tag)))
+                .isPresent();
+    }
 }

@@ -48,9 +48,9 @@ class CommandLinesTest {
                         "[Chunk Quota] Chunk Quota 0.1.0, config ok",
                         "7 rules, 120 loaded chunks counted",
                         "2 open, 5 kept incidents, see /chunkquota list"),
-                texts(CommandLines.status("0.1.0", null, null, 7, 120, 2, 5)));
+                texts(CommandLines.status("0.1.0", null, null, List.of(), 7, 120, 2, 5)));
         List<AlertLine> broken =
-                CommandLines.status("0.1.0", "rules[0].limit: expected a whole number", null, 7, 0, 0, 0);
+                CommandLines.status("0.1.0", "rules[0].limit: expected a whole number", null, List.of(), 7, 0, 0, 0);
         assertEquals(
                 "[Chunk Quota] Chunk Quota 0.1.0, config error, defaults in use: rules[0].limit: expected a whole number",
                 broken.get(0).text());
@@ -63,9 +63,30 @@ class CommandLinesTest {
     void statusSaysALastReloadFailed() {
         assertEquals(
                 "[Chunk Quota] Chunk Quota 0.1.0, config ok; last reload failed, config in use kept: rules must be a list of rules",
-                CommandLines.status("0.1.0", null, "rules must be a list of rules", 7, 120, 2, 5)
+                CommandLines.status("0.1.0", null, "rules must be a list of rules", List.of(), 7, 120, 2, 5)
                         .get(0)
                         .text());
+    }
+
+    @Test
+    void statusNamesTheTargetsThatMatchNothing() {
+        assertEquals(
+                "[Chunk Quota] Chunk Quota 0.1.0, config ok; 2 targets match nothing: hoppers minecraft:hoppers,"
+                        + " cows #minecraft:cowz",
+                CommandLines.status(
+                                "0.1.0",
+                                null,
+                                null,
+                                List.of("hoppers minecraft:hoppers", "cows #minecraft:cowz"),
+                                7,
+                                120,
+                                2,
+                                5)
+                        .get(0)
+                        .text());
+        assertEquals(
+                "1 target matches nothing: hoppers minecraft:hoppers",
+                CommandLines.unknownTargetsText(List.of("hoppers minecraft:hoppers")));
     }
 
     @Test
@@ -152,13 +173,17 @@ class CommandLinesTest {
         assertEquals("[Chunk Quota] Alerts off", CommandLines.alerts(false).text());
         assertEquals(
                 "[Chunk Quota] Config reloaded: 1 rule",
-                CommandLines.reloaded(1, 0).text());
+                CommandLines.reloaded(1, 0, false).text());
         assertEquals(
-                "[Chunk Quota] Config reloaded: 2 rules, 1 incident of removed rules closed",
-                CommandLines.reloaded(2, 1).text());
+                "[Chunk Quota] Config reloaded: 2 rules, 1 incident closed by the new config",
+                CommandLines.reloaded(2, 1, false).text());
         assertEquals(
-                "[Chunk Quota] Config reloaded: 3 rules, 2 incidents of removed rules closed",
-                CommandLines.reloaded(3, 2).text());
+                "[Chunk Quota] Config file missing, defaults written and reloaded: 3 rules, 2 incidents closed by"
+                        + " the new config",
+                CommandLines.reloaded(3, 2, true).text());
+        assertEquals(
+                "Incident #1 is in minecraft:overworld, which is not loaded",
+                CommandLines.dimensionNotLoaded(incident).text());
         assertEquals(
                 "[Chunk Quota] Config error, previous config kept: rules: expected a list",
                 CommandLines.reloadFailed("rules: expected a list").text());

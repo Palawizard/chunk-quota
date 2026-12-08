@@ -157,6 +157,28 @@ public final class RuleSet {
     }
 
     /** A matcher for the rules of one kind, with an empty cache. */
+    /**
+     * The ids and tags that name nothing the game knows, as {@code rule target}, in config order:
+     * a typo or a mod not installed, which the rule then never counts.
+     */
+    public <B, E> List<String> unknownTargets(TargetFacts<B> blockFacts, TargetFacts<E> entityFacts) {
+        List<String> unknown = new ArrayList<>();
+        for (Rule rule : rules) {
+            TargetFacts<?> facts = rule.kind() == RuleKind.BLOCKS ? blockFacts : entityFacts;
+            for (Target target : rule.targets()) {
+                boolean known = switch (target.type()) {
+                    case ID -> facts.knownId(target.value());
+                    case TAG -> facts.knownTag(target.value());
+                    case GROUP -> true;
+                };
+                if (!known) {
+                    unknown.add(rule.name() + " " + target);
+                }
+            }
+        }
+        return unknown;
+    }
+
     public <K> RuleMatcher<K> matcher(RuleKind kind, TargetFacts<K> facts) {
         return new RuleMatcher<>(this, kind, facts);
     }

@@ -32,7 +32,8 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * {@code /chunkquota} (CMD-01 to CMD-03). The root answers the mod version to whoever holds one of
  * the command nodes; each subcommand needs its own node (PERM-01): a player is asked through the
- * loader's check, the console through the node's op level.
+ * loader's check, the console, RCON and command blocks through the node's op level. Another entity
+ * ({@code /execute as @e}) gets none, so it cannot carry an op level a permission mod refused.
  */
 public final class QuotaCommands {
     private QuotaCommands() {}
@@ -71,9 +72,10 @@ public final class QuotaCommands {
 
     private static boolean allowed(CommandSourceStack source, Permission permission) {
         ServerPlayer player = source.getPlayer();
-        return player != null
-                ? ChunkQuotaMod.permissions().has(player, permission)
-                : Game.allowed(source, permission.opLevel());
+        if (player != null) {
+            return ChunkQuotaMod.permissions().has(player, permission);
+        }
+        return source.getEntity() == null && Game.allowed(source, permission.opLevel());
     }
 
     private static boolean anyCommand(CommandSourceStack source) {
@@ -97,6 +99,7 @@ public final class QuotaCommands {
                         ChunkQuotaMod.version(),
                         state.configError(),
                         state.reloadError(),
+                        state.unknownTargets(),
                         counter.rules().size(),
                         state.countedChunks(),
                         counter.incidents().openCount(),
@@ -201,9 +204,13 @@ public final class QuotaCommands {
         Incident incident = state.counter().incidents().get(id);
         List<ServerLevel> levels = new ArrayList<>();
         context.getSource().getServer().getAllLevels().forEach(levels::add);
-        ServerLevel level = incident == null ? null : level(levels, incident.dimension());
-        if (level == null) {
+        if (incident == null) {
             context.getSource().sendFailure(Game.component(CommandLines.noIncident(id)));
+            return 0;
+        }
+        ServerLevel level = level(levels, incident.dimension());
+        if (level == null) {
+            context.getSource().sendFailure(Game.component(CommandLines.dimensionNotLoaded(incident)));
             return 0;
         }
         if (incident.position() != null) {
@@ -238,15 +245,16 @@ public final class QuotaCommands {
         if (before == null) {
             return 0;
         }
-        int openBefore = before.counter().incidents().openCount();
         String error = QuotaServer.reload();
         if (error != null) {
             context.getSource().sendFailure(Game.component(CommandLines.reloadFailed(error)));
             return 0;
         }
         QuotaServer after = QuotaServer.current();
-        int closed = openBefore - after.counter().incidents().openCount();
-        send(context, List.of(CommandLines.reloaded(after.counter().rules().size(), closed)));
+        send(
+                context,
+                List.of(CommandLines.reloaded(
+                        after.counter().rules().size(), after.closedByReload(), after.reloadWroteDefaults())));
         return 1;
     }
 

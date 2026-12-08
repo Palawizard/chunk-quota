@@ -105,5 +105,17 @@ public final class GameFacts {
         public boolean inGroup(Type key, String group) {
             return group.equals("block_entities") ? key.blockEntity() : group.equals(key.category());
         }
+
+        @Override
+        public boolean knownId(String id) {
+            return BLOCKS.containsKey(id) || ENTITY_TYPES.containsKey(id);
+        }
+
+        @Override
+        public boolean knownTag(String tag) {
+            return BLOCKS.values().stream().anyMatch(type -> type.tags().contains(tag))
+                    || ENTITY_TYPES.values().stream()
+                            .anyMatch(type -> type.tags().contains(tag));
+        }
     }
 }
