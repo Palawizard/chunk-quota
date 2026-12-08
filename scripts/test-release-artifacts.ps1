@@ -98,3 +98,5 @@ try {
 }
 if ($failures -gt 0) { throw "$failures release artifact check test(s) failed." }
 Write-Host 'The release artifact check refuses every broken JAR.' -ForegroundColor Green
+# CI shells end with 'exit $LASTEXITCODE', which still holds the code of the last refused check.
+exit 0
