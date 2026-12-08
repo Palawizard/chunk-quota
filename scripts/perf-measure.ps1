@@ -136,10 +136,18 @@ function Send-Command {
 }
 
 function Stop-PerfServer {
+    # Stops the server over RCON, connecting when no connection is given; kills it when that fails.
     param($Server, $Rcon)
-    Send-RconRequest -Stream $Rcon.Stream -RequestId 2 -Type 2 -Body 'stop'
-    $Rcon.Client.Dispose()
-    if (-not $Server.Process.WaitForExit(120000)) { Stop-ProcessTree $Server.Process; throw 'The server did not stop.' }
+    $stopped = $false
+    try {
+        if ($null -eq $Rcon) { $Rcon = Open-Rcon }
+        Send-RconRequest -Stream $Rcon.Stream -RequestId 2 -Type 2 -Body 'stop'
+        $stopped = $Server.Process.WaitForExit(120000)
+    } finally {
+        if ($null -ne $Rcon) { $Rcon.Client.Dispose() }
+        if (-not $stopped) { Stop-ProcessTree $Server.Process }
+    }
+    if (-not $stopped) { throw 'The server did not stop within 2 minutes; its process was killed.' }
 }
 
 function Copy-World {
@@ -153,8 +161,9 @@ function New-ReferenceWorld {
     if (Test-Path -LiteralPath $world) { Remove-Item -LiteralPath $world -Recurse -Force }
     Write-Host 'Reference world: generating and building the scene (without the mod)'
     $server = Start-PerfServer -WithMod $false
-    $rcon = Open-Rcon
+    $rcon = $null
     try {
+        $rcon = Open-Rcon
         foreach ($rule in 'doMobSpawning false', 'doDaylightCycle false', 'doWeatherCycle false', 'maxEntityCramming 0', 'spawnChunkRadius 20') {
             $answer = Send-Command $rcon "gamerule $rule"
             if ($answer -notmatch 'is now set to') { throw "gamerule ${rule}: $answer" }
@@ -176,14 +185,24 @@ function New-ReferenceWorld {
             }
         }
         $cows = Send-Command $rcon 'execute if entity @e[type=minecraft:cow,x=0,y=199,z=0,dx=80,dy=6,dz=80]'
+        if ($cows -notmatch 'count: 1500$') { throw "The scene should hold 1500 cows: $cows" }
         Write-Host "  cows in the scene: $cows"
     } finally {
         Stop-PerfServer $server $rcon
     }
     Write-Host '  second boot, so the spawn area of radius 20 is generated before Done'
     $server = Start-PerfServer -WithMod $false
-    Stop-PerfServer $server (Open-Rcon)
+    Stop-PerfServer $server
     Copy-World $world $templateDir
+}
+
+function Assert-ModScene {
+    # The starter rules over every scene chunk: 25 hopper incidents open, none closed.
+    param([string]$Status)
+    Write-Host "  $Status"
+    if ($Status -notmatch 'config ok' -or $Status -notmatch '\b25 open, 25 kept incidents') {
+        throw "The mod should run on its starter rules with 25 open incidents: $Status"
+    }
 }
 
 function Format-Invariant {
@@ -202,11 +221,12 @@ function Measure-TickTime {
     $label = if ($WithMod) { 'with the mod' } else { 'without the mod' }
     Copy-World $templateDir (Join-Path $perfDir 'perfworld')
     $server = Start-PerfServer -WithMod $WithMod
-    $rcon = Open-Rcon
+    $rcon = $null
     $runMeans = New-Object System.Collections.Generic.List[double]
     try {
+        $rcon = Open-Rcon
         Write-Host "Tick time $label`: $WarmupSeconds s of warm-up"
-        if ($WithMod) { Write-Host "  $(Send-Command $rcon "$modId status")" }
+        if ($WithMod) { Assert-ModScene (Send-Command $rcon "$modId status") }
         Start-Sleep -Seconds $WarmupSeconds
         for ($run = 1; $run -le $Runs; $run++) {
             $samples = New-Object System.Collections.Generic.List[double]
@@ -221,7 +241,7 @@ function Measure-TickTime {
             Write-Host (Format-Invariant '  run {0}: {1:0.000} ms/tick over {2} samples' $run, $mean, $samples.Count)
             $runMeans.Add($mean)
         }
-        if ($WithMod) { Write-Host "  $(Send-Command $rcon "$modId status")" }
+        if ($WithMod) { Assert-ModScene (Send-Command $rcon "$modId status") }
     } finally {
         Stop-PerfServer $server $rcon
     }
@@ -234,7 +254,7 @@ function Measure-LoadTime {
         foreach ($withMod in $false, $true) {
             Copy-World $templateDir (Join-Path $perfDir 'perfworld')
             $server = Start-PerfServer -WithMod $withMod
-            Stop-PerfServer $server (Open-Rcon)
+            Stop-PerfServer $server
             $label = if ($withMod) { 'with' } else { 'without' }
             Write-Host (Format-Invariant 'Load time run {0} {1} the mod: {2:0.000} s' $run, $label, $server.DoneSeconds)
             $times[$withMod].Add($server.DoneSeconds)
@@ -266,9 +286,14 @@ $tickWithout = Measure-TickTime -WithMod $false
 $tickWith = Measure-TickTime -WithMod $true
 
 $commit = (& git -C $ProjectRoot rev-parse --short HEAD)
+if ($LASTEXITCODE -ne 0) { throw 'git rev-parse failed.' }
+$dirty = [bool](& git -C $ProjectRoot status --porcelain --untracked-files=no)
+$jarHash = (Get-FileHash -LiteralPath $modJar -Algorithm SHA256).Hash.ToLowerInvariant()
 $result = [pscustomobject]@{
     date        = (Get-Date -Format 'yyyy-MM-dd')
     commit      = $commit
+    dirty       = $dirty
+    jarSha256   = $jarHash
     machine     = (Get-MachineLine)
     tickWithout = $tickWithout
     tickWith    = $tickWith
@@ -278,7 +303,7 @@ $resultFile = Join-Path $perfDir ("results-{0:yyyyMMdd-HHmm}.json" -f $started)
 $result | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $resultFile -Encoding utf8
 Write-Host ''
 Write-Host "Machine: $($result.machine)"
-Write-Host "Commit: $commit"
+Write-Host "Commit: $commit$(if ($dirty) { ' with uncommitted changes' }), JAR SHA-256 $jarHash"
 Write-Host (Format-Invariant 'Mean tick time: {0:0.000} ms without the mod, {1:0.000} ms with it ({2:+0.0;-0.0} %)' `
     $tickWithout.Median, $tickWith.Median, (100 * ($tickWith.Median / $tickWithout.Median - 1)))
 Write-Host (Format-Invariant 'Area load time: {0:0.000} s without the mod, {1:0.000} s with it ({2:+0.0;-0.0} %)' `
