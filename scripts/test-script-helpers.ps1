@@ -168,6 +168,8 @@ try {
     Assert-That (@($expected.Problems).Count -eq 0) 'Get-SmokeVerdict passes the mod error the boot expects'
     Test-OneProblem @{ Log = "$bootLog$stamp $configError$([Environment]::NewLine)$stamp $($modWarnings[0])"; ExpectedModError = 'config error, defaults in use' } `
         "*about the mod: *$(Get-LikeLiteral $modWarnings[0])" 'Get-SmokeVerdict fails another mod warning when one error is expected'
+    Test-OneProblem @{ ExpectedModError = 'config error, defaults in use' } "*did not log the expected error 'config error, defaults in use'*" `
+        'Get-SmokeVerdict fails a boot that did not log the error it expects'
 
     Set-Content -LiteralPath (Join-Path $dir 'stdout.log') -Encoding utf8 -Value 'Exception in thread "main" java.lang.ExceptionInInitializerError'
     Set-Content -LiteralPath (Join-Path $dir 'stderr.log') -Encoding utf8 -Value 'Caused by: java.lang.NullPointerException'

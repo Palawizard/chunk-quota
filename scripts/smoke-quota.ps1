@@ -4,15 +4,17 @@
 # PlainBot (no op):
 #   - the config file written at startup holds the starter rules;
 #   - 49 hoppers open a starter-rule incident: StaffBot gets the alert line with its teleport
-#     click, PlainBot gets nothing and is refused /chunkquota tp;
+#     click, PlainBot gets nothing and is refused /chunkquota tp, and StaffBot is refused reload
+#     (operators have level 2 on the smoke server, reload needs 3);
 #   - as StaffBot: tp to the incident, here, alerts off (a new incident sends nothing) and on, top
 #     with its buttons; over RCON: status, list, top with three chunks in order;
 #   - reload to the smoke rules (hoppers 4, cows 2, short timers); in the far area: hoppers
-#     filled, kept over an unload and a load with one alert, broken and closed; cows summoned,
+#     filled, kept over an unload and a load with one alert, broken while the game is frozen
+#     (no close) and closed once it runs again; cows summoned,
 #     moved across a chunk border and killed; a named cow not counted, and a cow named after it
 #     was counted left out by the next recount.
 # Boot 2, Invoke-SmokeBrokenConfig: a config file with an error: status says the defaults are in
-# use, reload keeps them, and the file is left as it was.
+# use, reload keeps them and status then says so too, and the file is left as it was.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 $smokeRules = @'
@@ -110,6 +112,8 @@ function Invoke-SmokeStarterRules {
     Wait-JoinBotLog -Name 'StaffBot' -Pattern 'chat: hoppers 49/48'
     Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota tp 9999'
     Wait-JoinBotLog -Name 'StaffBot' -Pattern 'chat: No incident #9999'
+    Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota reload'
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern 'chat: .*command\.unknown'
 
     Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota alerts off'
     Wait-JoinBotLog -Name 'StaffBot' -Pattern 'chat: \[Chunk Quota\] Alerts off'
@@ -169,9 +173,18 @@ function Invoke-SmokeReloadedRules {
     $reopened = [regex]::Matches((Get-ServerLogText $serverDir).Substring($offset), 'hoppers 5/4 at minecraft:overworld \d+ 200 4040, chunk 252 252').Count
     if ($reopened -ne 1) { throw "The hopper chunk opened $reopened incidents over an unload and a load, expected 1." }
     Assert-SmokeAlertCount -Name 'StaffBot' -Id $id -Count 1
-    Invoke-SmokeRcon -Command 'fill 4040 200 4040 4044 200 4040 minecraft:air' -Pattern 'Successfully filled 5' | Out-Null
-    Wait-SmokeLog -Offset $offset -Pattern "\[Chunk Quota\] #$id hoppers closed at 0/4 in minecraft:overworld chunk 252 252" | Out-Null
-    Write-Host '  hoppers opened one incident, kept it over an unload and a load, and closed it once broken'
+    $closedLine = "\[Chunk Quota\] #$id hoppers closed at 0/4 in minecraft:overworld chunk 252 252"
+    Invoke-SmokeRcon -Command 'tick freeze' -Pattern '^The game is frozen' | Out-Null
+    try {
+        Invoke-SmokeRcon -Command 'fill 4040 200 4040 4044 200 4040 minecraft:air' -Pattern 'Successfully filled 5' | Out-Null
+        Wait-SmokeCount -X 4040 -Z 4040 -Rule 'hoppers' -Count 0
+        Start-Sleep -Seconds 3
+        if ((Get-ServerLogText $serverDir).Substring($offset) -match $closedLine) { throw 'The incident closed while the game was frozen.' }
+    } finally {
+        Invoke-SmokeRcon -Command 'tick unfreeze' -Pattern '^The game is running normally' | Out-Null
+    }
+    Wait-SmokeLog -Offset $offset -Pattern $closedLine | Out-Null
+    Write-Host '  hoppers opened one incident, kept it over an unload and a load, and closed it once broken, not while the game was frozen'
 
     # NoAI cows neither move nor fall, but take damage inside blocks.
     Invoke-SmokeRcon -Command 'fill 4048 200 4032 4095 205 4047 minecraft:air' -Pattern 'Successfully filled|No blocks were filled' | Out-Null
@@ -224,7 +237,8 @@ function Invoke-SmokeBrokenConfig {
         -ExpectedModError 'config error, defaults in use|reload failed, previous config kept' -WhileRunning {
         Invoke-SmokeRcon -Command 'chunkquota status' -Pattern '^\[Chunk Quota\] Chunk Quota [^,]+, config error, defaults in use: .*rules must be a list of rules' | Out-Null
         Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config error, previous config kept: ' | Out-Null
-        Write-Host '  a broken config file left the defaults in use, said so in status, and reload kept them'
+        Invoke-SmokeRcon -Command 'chunkquota status' -Pattern 'defaults in use: .*; last reload failed, config in use kept: .*rules must be a list of rules' | Out-Null
+        Write-Host '  a broken config file left the defaults in use, said so in status, and reload kept them and said so too'
     } | Out-Null
     $after = [System.IO.File]::ReadAllText((Get-SmokeConfigPath))
     if ($after -ne $broken) { throw "The broken config file was changed: $after" }

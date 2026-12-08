@@ -102,6 +102,8 @@ function Get-InstallerLaunchArgs {
 
 function Write-ServerConfig {
     Set-Content -LiteralPath (Join-Path $serverDir 'eula.txt') -Value 'eula=true' -Encoding ascii
+    # No operator left from an earlier run: op then gives the level of op-permission-level.
+    Remove-Item -LiteralPath (Join-Path $serverDir 'ops.json') -Force -ErrorAction SilentlyContinue
     Set-Content -LiteralPath (Join-Path $serverDir 'server.properties') -Encoding ascii -Value (@(
         'online-mode=false'
         "server-port=$ServerPort"

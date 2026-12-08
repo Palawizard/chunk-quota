@@ -17,7 +17,8 @@
 . (Join-Path $PSScriptRoot 'smoke-quota.ps1')
 
 function Get-SmokeServerProperties {
-    return @()
+    # Operators get level 2, the staff level: /chunkquota reload, at level 3, stays refused to them.
+    return @('op-permission-level=2')
 }
 
 function Invoke-SmokeRcon {

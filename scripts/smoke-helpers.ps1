@@ -52,7 +52,8 @@ function Get-SmokeVerdict {
         [int]$TimeoutMinutes,
         [string]$StdoutPath,
         [string]$StderrPath,
-        # A line of the mod's logger this boot expects (a scenario that checks an error); null for none.
+        # A pattern for the mod's error lines this boot expects (a scenario that checks an error):
+        # at least one must be logged, and those are not counted as problems. Null for none.
         [string]$ExpectedModError
     )
     $nl = [Environment]::NewLine
@@ -84,6 +85,9 @@ function Get-SmokeVerdict {
                 $_ -match $modPattern -and -not ($ExpectedModError -and $_ -match $ExpectedModError)
             }) | Select-Object -First 1
         if ($modProblem) { $problems.Add("it logged a warning or an error about the mod: $($modProblem.Trim())") }
+        if ($ExpectedModError -and -not @($lines | Where-Object { $_ -match $modPattern -and $_ -match $ExpectedModError })) {
+            $problems.Add("the mod did not log the expected error '$ExpectedModError'.")
+        }
     }
     return @{ Problems = $problems.ToArray(); LoadedLine = $loadedLine }
 }
