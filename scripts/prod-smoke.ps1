@@ -260,35 +260,17 @@ function Invoke-Server {
     if ($scenarioError) {
         $problems.Add("scenario failed: $($scenarioError.Exception.Message)$($scenarioError.InvocationInfo.PositionMessage)")
     }
-    if (-not $started) {
-        $state = "it exited with code $($process.ExitCode)"
-        if ($killed) { $state = "it was still starting after $TimeoutMinutes min" }
-        $problems.Add("never reached 'Done! For help': $state.")
-        $stdoutTail = (Get-Content -LiteralPath $stdout -Tail 40 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
-        $stderrTail = (Get-Content -LiteralPath $stderr -Tail 20 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
-        $problems.Add("end of the server output:$([Environment]::NewLine)$stdoutTail$([Environment]::NewLine)$stderrTail")
-    } else {
-        $loadedLine = ($log -split "`r?`n" | Where-Object { $_.Contains($expectedLine) } | Select-Object -First 1)
-        if (-not $loadedLine) { $problems.Add("the log has no '$expectedLine' line.") }
-        if (-not $stopSent) {
-            $problems.Add("it could not be stopped over RCON: $lastRconError")
-        } elseif ($killed) {
-            $problems.Add('it did not exit within 60 s of the stop command and was killed.')
-        } elseif ($process.ExitCode -ne 0) {
-            $problems.Add("it exited with code $($process.ExitCode) after the stop command.")
-        }
-        if ($log -notmatch 'All dimensions are saved') { $problems.Add('it did not finish saving the world on shutdown.') }
-        # The mod's own logger, the loader warning about the mod's resources (pack.mcmeta), and
-        # Mixin messages about the mod's mixin config or refmap.
-        $modPattern = "/(WARN|ERROR)\].*(\[$modId/|mod:$modId|$modId\.(mixins|refmap)\.json)"
-        $modProblem = @($log -split "`r?`n" | Where-Object { $_ -match $modPattern }) | Select-Object -First 1
-        if ($modProblem) { $problems.Add("it logged a warning or an error about the mod: $($modProblem.Trim())") }
-    }
+    $exitCode = $null
+    if ($process.HasExited) { $exitCode = $process.ExitCode }
+    $verdict = Get-SmokeVerdict -Log $log -ModId $modId -ExpectedLine $expectedLine -Started $started `
+        -StopSent $stopSent -Killed $killed -ExitCode $exitCode -LastRconError $lastRconError `
+        -TimeoutMinutes $TimeoutMinutes -StdoutPath $stdout -StderrPath $stderr
+    foreach ($problem in $verdict.Problems) { $problems.Add($problem) }
     if ($problems.Count -gt 0) {
         $nl = [Environment]::NewLine
         throw "$BandId/$Loader, $Boot`:$nl- $($problems -join "$nl- ")$($nl)Server files: $serverDir"
     }
-    Write-Host "  log: $($loadedLine.Trim())"
+    Write-Host "  log: $($verdict.LoadedLine.Trim())"
     return $log
 }
 
