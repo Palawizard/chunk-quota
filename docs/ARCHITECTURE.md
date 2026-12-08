@@ -127,5 +127,6 @@ The SPEC requirements map to these parts, added as they are implemented:
 | Date | Commit | Machine | Mean tick time without / with the mod | Area load time without / with the mod |
 |---|---|---|---|---|
 | 2026-12-08 | 038287f | Intel Core i7-13650HX (20 threads), heap 4 GB, OpenJDK 21.0.13, NeoForge 21.1.268 | 19.578 / 19.374 ms (-1.0 %; runs 19.578, 19.853, 19.385 / 19.374, 19.566, 19.350) | 1.705 / 1.726 s (+1.2 %; runs 1.693, 1.749, 1.705 / 1.721, 1.746, 1.726) |
+| 2026-12-08 | 4a3624f | Intel Core i7-13650HX (20 threads), heap 4 GB, OpenJDK 21.0.13, NeoForge 21.1.268 | 19.290 / 19.556 ms (+1.4 %; runs 19.388, 19.290, 18.867 / 19.697, 19.556, 19.352) | 1.658 / 1.763 s (+6.3 %; runs 1.745, 1.658, 1.648 / 1.859, 1.763, 1.700) |
 
-Both differences are within the spread of the runs of one mode, and under the `PERF-01` targets (5 % and 10 %).
+Every difference is under the `PERF-01` targets (5 % and 10 %). The runs of one mode spread over up to 0.5 ms of tick time and 0.16 s of load time, as large as most of the differences, so a single measurement does not tell them apart from noise.
