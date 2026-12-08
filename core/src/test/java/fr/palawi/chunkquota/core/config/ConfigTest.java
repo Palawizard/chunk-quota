@@ -1,5 +1,6 @@
 package fr.palawi.chunkquota.core.config;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -199,9 +200,35 @@ class ConfigTest {
         Path file = temp.resolve("chunkquota.json");
         Files.createDirectory(file);
         Config.Loaded loaded = Config.startup(file);
-        assertTrue(loaded.error().startsWith("cannot read " + file), loaded.error());
+        assertTrue(loaded.error().startsWith("cannot read " + file + ": IOException"), loaded.error());
         assertFalse(loaded.config().denyEntities());
         assertTrue(Files.isDirectory(file));
+    }
+
+    @Test
+    void readsAFileThatStartsWithAByteOrderMark(@TempDir Path temp) throws Exception {
+        Path file = temp.resolve("chunkquota.json");
+        byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+        byte[] body = "{\"alerts\": {\"cooldownSeconds\": 5}}".getBytes(StandardCharsets.UTF_8);
+        byte[] content = new byte[bom.length + body.length];
+        System.arraycopy(bom, 0, content, 0, bom.length);
+        System.arraycopy(body, 0, content, bom.length, body.length);
+        Files.write(file, content);
+        Config.Loaded loaded = Config.startup(file);
+        assertNull(loaded.error());
+        assertEquals(5, loaded.config().alertsCooldownSeconds());
+        assertArrayEquals(content, Files.readAllBytes(file));
+    }
+
+    @Test
+    void namesAWriteFailureAsOne(@TempDir Path temp) throws Exception {
+        Path blocker = temp.resolve("config");
+        Files.writeString(blocker, "a file where the config folder should be", StandardCharsets.UTF_8);
+        Config.Loaded loaded = Config.startup(blocker.resolve("chunkquota.json"));
+        assertTrue(
+                loaded.error().startsWith("cannot write the defaults to " + blocker.resolve("chunkquota.json") + ": "),
+                loaded.error());
+        assertFalse(loaded.config().removeEntities());
     }
 
     @Test

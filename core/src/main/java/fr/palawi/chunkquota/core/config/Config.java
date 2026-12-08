@@ -101,7 +101,7 @@ public final class Config {
     }
 
     public static Config fromJson(String text) throws JsonException {
-        String body = text.startsWith("﻿") ? text.substring(1) : text;
+        String body = text.startsWith("\uFEFF") ? text.substring(1) : text;
         if (!(Json.parse(body) instanceof Map<?, ?> root)) {
             throw new JsonException("the config must be a JSON object");
         }
@@ -121,16 +121,32 @@ public final class Config {
      */
     public static Config loadOrWriteDefaults(Path file) throws IOException, JsonException {
         if (!Files.exists(file)) {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-            try (FileChannel channel = FileChannel.open(
-                    temp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-                channel.write(ByteBuffer.wrap(defaults().toJson().getBytes(StandardCharsets.UTF_8)));
-                channel.force(true);
+            try {
+                Files.createDirectories(file.toAbsolutePath().getParent());
+                Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+                try (FileChannel channel = FileChannel.open(
+                        temp,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.TRUNCATE_EXISTING,
+                        StandardOpenOption.WRITE)) {
+                    channel.write(ByteBuffer.wrap(defaults().toJson().getBytes(StandardCharsets.UTF_8)));
+                    channel.force(true);
+                }
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException e) {
+                throw new IOException("cannot write the defaults to " + file + ": " + describe(e), e);
             }
-            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         }
-        return load(file);
+        try {
+            return load(file);
+        } catch (IOException e) {
+            throw new IOException("cannot read " + file + ": " + describe(e), e);
+        }
+    }
+
+    /** The exception's type with its message, which alone can be just a path or a length. */
+    private static String describe(IOException e) {
+        return e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " (" + e.getMessage() + ")");
     }
 
     /**
@@ -142,7 +158,7 @@ public final class Config {
         try {
             return new Loaded(loadOrWriteDefaults(file), null);
         } catch (IOException e) {
-            return new Loaded(defaults(), "cannot read " + file + ": " + e.getMessage());
+            return new Loaded(defaults(), e.getMessage());
         } catch (JsonException e) {
             return new Loaded(defaults(), file + ": " + e.getMessage());
         }

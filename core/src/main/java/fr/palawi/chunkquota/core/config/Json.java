@@ -9,9 +9,10 @@ import java.util.Map;
 
 /**
  * Small JSON reader and writer (RFC 8259) for the config file, so the core and its tests need no
- * library (ADR-001). Copied from the maintainer's mod Chunk Pruner. Values map to {@code LinkedHashMap} (key order kept),
- * {@code List}, {@code String}, {@code BigDecimal}, {@code Boolean} and {@code null}. A duplicate
- * key, trailing data or a nesting deeper than {@link #MAX_DEPTH} is an error.
+ * library (ADR-001). Copied from the maintainer's mod Chunk Pruner. Values map to
+ * {@code LinkedHashMap} (key order kept), {@code List}, {@code String}, {@code BigDecimal},
+ * {@code Boolean} and {@code null}. A duplicate key, trailing data or a nesting deeper than
+ * {@link #MAX_DEPTH} is an error.
  */
 public final class Json {
     public static final int MAX_DEPTH = 64;
