@@ -34,6 +34,18 @@ function Wait-SmokeHook {
     Write-Host "  hook $Hook reached"
 }
 
+function Wait-SmokeLoaded {
+    # forceload returns before the chunks are loaded; the steps after it need them loaded.
+    param([string[]]$Positions, [int]$Seconds = 60)
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    foreach ($position in $Positions) {
+        while ((Invoke-SmokeRcon -Command "execute if loaded $position") -notmatch '^Test passed') {
+            if ((Get-Date) -gt $deadline) { throw "The block at $position is not loaded after $Seconds s." }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+
 function Wait-JoinBotLog {
     param([string]$Pattern, [int]$Seconds = 30)
     $deadline = (Get-Date).AddSeconds($Seconds)
@@ -74,7 +86,9 @@ function Invoke-SmokeJoin {
 function Invoke-SmokeWorldHooks {
     # A far area no player is near: generated, loaded, changed, unloaded and loaded again from disk.
     $area = '4000 4000 4095 4095'
+    $areaBlocks = @('4000 200 4000', '4095 200 4095', '4040 200 4008')
     Invoke-SmokeRcon -Command "forceload add $area" -Pattern '^Marked \d+ chunks' | Out-Null
+    Wait-SmokeLoaded $areaBlocks
     Wait-SmokeHook 'chunk-load'
     Wait-SmokeHook 'entity-add:world-generation'
     Invoke-SmokeRcon -Command 'setblock 4008 200 4008 minecraft:stone' -Pattern 'Changed the block' | Out-Null
@@ -102,6 +116,7 @@ function Invoke-SmokeWorldHooks {
     Wait-SmokeHook 'chunk-unload'
     Wait-SmokeHook 'entity-remove:unloaded_to_chunk'
     Invoke-SmokeRcon -Command "forceload add $area" -Pattern '^Marked \d+ chunks' | Out-Null
+    Wait-SmokeLoaded $areaBlocks
     Wait-SmokeHook 'entity-add:disk'
 }
 
