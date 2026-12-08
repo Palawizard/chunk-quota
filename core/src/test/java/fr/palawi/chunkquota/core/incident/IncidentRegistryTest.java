@@ -138,16 +138,34 @@ class IncidentRegistryTest {
     }
 
     @Test
-    void dropsTheOldestOpenIncidentWhenNoneIsClosed() {
+    void neverDropsAnOpenIncident() {
         IncidentRegistry small = new IncidentRegistry(rules(), 2, 0);
         Incident a = small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 40, 0);
         small.update(OVERWORLD, ChunkKeys.pack(1, 0), HOPPERS, 40, 0);
         small.update(OVERWORLD, ChunkKeys.pack(2, 0), HOPPERS, 40, 0);
-        assertNull(small.get(a.id()));
-        assertEquals(2, small.openCount());
-        // The dropped incident no longer holds its chunk: a new count opens a new one.
+        assertEquals(a, small.get(a.id()));
+        assertEquals(3, small.openCount());
+        // Still over: the same incident, no new one.
+        assertNull(small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 41, 1));
+        // Once some close, the list goes back to the last two.
+        small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 0, 2);
+        small.update(OVERWORLD, ChunkKeys.pack(1, 0), HOPPERS, 0, 2);
+        List<Incident> closedNow = new ArrayList<>();
+        small.tick(2, closedNow::add);
+        assertEquals(2, closedNow.size());
         assertEquals(
-                4, small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 41, 1).id());
+                List.of(3, 2), small.newestFirst().stream().map(Incident::id).toList());
+    }
+
+    @Test
+    void theCountdownKeepsItsStartWhileUnderTheLimit() {
+        Incident incident = registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 0);
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 32, 100);
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 31, 500);
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 30, 900);
+        tick(100 + CLOSE_AFTER);
+        assertFalse(incident.open());
+        assertEquals(100 + CLOSE_AFTER, incident.closedTick());
     }
 
     @Test

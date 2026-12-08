@@ -13,9 +13,9 @@ import java.util.function.Consumer;
  * The incidents of the server run (INC-01, ALR-02), in memory only. A (dimension, chunk, rule)
  * has at most one open incident. It opens when the count goes over the rule's limit and stays
  * open while the chunk is unloaded; it closes once the chunk is loaded and has stayed at or under
- * the limit for {@code closeAfterTicks}. Ids grow from 1. The list keeps the last {@code keep}
- * incidents, dropping the oldest closed one first, or the oldest open one when none is closed.
- * Server thread only.
+ * the limit for {@code closeAfterTicks}. Ids grow from 1. Past {@code keep} incidents, the oldest
+ * closed ones are dropped; an open incident is never dropped, since it must still close and log
+ * its close, so the list can hold more than {@code keep} while more are open. Server thread only.
  */
 public final class IncidentRegistry {
     private final RuleSet rules;
@@ -66,9 +66,7 @@ public final class IncidentRegistry {
         }
         byRule[rule] = incident;
         incidents.add(incident);
-        if (incidents.size() > keep) {
-            dropOldest();
-        }
+        dropClosedPastKeep();
         return incident;
     }
 
@@ -94,6 +92,7 @@ public final class IncidentRegistry {
                 closed.accept(incident);
             }
         }
+        dropClosedPastKeep();
     }
 
     /** The incident with this id, or null when it never existed or was dropped. */
@@ -123,14 +122,14 @@ public final class IncidentRegistry {
         return count;
     }
 
-    private void dropOldest() {
-        for (int i = 0; i < incidents.size(); i++) {
-            if (!incidents.get(i).open()) {
+    private void dropClosedPastKeep() {
+        for (int i = 0; i < incidents.size() && incidents.size() > keep; ) {
+            if (incidents.get(i).open()) {
+                i++;
+            } else {
                 incidents.remove(i);
-                return;
             }
         }
-        forget(incidents.remove(0));
     }
 
     private void forget(Incident incident) {
