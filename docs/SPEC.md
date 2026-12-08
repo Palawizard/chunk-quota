@@ -42,7 +42,7 @@ Farms and builds that pile up entities or block entities in one chunk (hundreds 
 
 ### Incidents (INC)
 
-- `INC-01`: an incident is one chunk over one rule's limit. It has an id, a dimension, a chunk, a main position, the rule, the measured count, the time it opened, the actions taken, and a state (open or closed). Ids are short integers that grow from 1 for the server run (`#12`). Incidents live in memory only: a restart clears them. The list keeps the last `incidents.keep` (default 200) by dropping closed incidents, oldest first; an open incident is never dropped, so the list goes over `incidents.keep` while more incidents than that are open (changed on 2026-12-08: dropping an open incident lost its close line and reopened it under a new id). Verification: core tests.
+- `INC-01`: an incident is one chunk over one rule's limit. It has an id, a dimension, a chunk, a main position, the rule, the measured count, the time it opened, the actions taken, and a state (open or closed). Ids are short integers that grow from 1 for the server run (`#12`). Incidents live in memory only: a restart clears them. The list keeps at most `incidents.keep` incidents (default 200) by dropping closed ones, the earliest opened first; open incidents are never dropped, so the list goes over `incidents.keep` while more incidents than that are open (changed on 2026-12-08: an open incident must still close and log its close line). Verification: core tests.
 - `INC-02`: every incident is logged once when it opens and once when it closes, whatever the alert settings. Verification: smoke test on the log lines.
 
 ### Alerts (ALR)
