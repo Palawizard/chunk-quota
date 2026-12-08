@@ -30,7 +30,7 @@ Farms and builds that pile up entities or block entities in one chunk (hundreds 
 - `RULE-01`: a rule has a name, a kind (entities or blocks), targets, a limit per chunk, and an optional list of dimensions. Entity targets: entity type ids, entity type tags (`#namespace:tag`) and mob categories (`monster`, `creature`, `ambient`, `axolotls`, `underground_water_creature`, `water_creature`, `water_ambient`, `misc`). Block targets: block ids, block tags and the group `block_entities` (every block that has a block entity). Verification: core tests on rule reading and matching.
 - `RULE-02`: never counted and never removed: players, dropped items, experience orbs and projectiles, and exempt entities: entities with a custom name, tamed entities with an owner, leashed entities, and entities with a player passenger. Exemption is checked again at each recount and before each removal, since naming, taming, leashing or mounting fires no add or remove event. Verification: core test on the exemption model; smoke test, a named cow is not in `here`, and a cow named after it was counted leaves the count at the next recount.
 - `RULE-03`: a block or an entity can match several rules; each rule counts it. Verification: core test.
-- `RULE-04`: the shipped config has a few starter rules that only alert (actions off); values are an open question. Verification: the config file written on the first start of the release JAR.
+- `RULE-04`: the shipped config has a few starter rules that only alert (actions off): `hoppers` (`minecraft:hopper`) 48, `spawners` (`minecraft:spawner`) 8, `farm-animals` (cow, mooshroom, sheep, pig, chicken, goat, rabbit) 60, `villagers` (`minecraft:villager`) 40, `armor-stands` 32, `item-frames` (item frame and glow item frame) 64, `block-entities` (group) 1024. Verification: the config file written on the first start of the release JAR.
 
 ### Counting (CNT)
 
@@ -53,7 +53,7 @@ Farms and builds that pile up entities or block entities in one chunk (hundreds 
 
 ### Refuse (DENY), off by default
 
-- `DENY-01` (`actions.denyEntities.enabled`): a new mob (an entity that is a `Mob`: animals, monsters, villagers, golems...) that would put a chunk over an entity rule's limit is refused where it is added to the level, whatever its source (natural spawn, spawner, breeding, spawn egg, dispenser, command, other mods). Never refused: entities loaded from disk, entities placed by world generation (which the game adds as if they were new), entities arriving through a portal or a teleport, and every entity that is not a mob (vehicles, armor stands, item frames, paintings: the game uses up their item even when the entity is refused). They are counted, alerted and removable by `REM-01`. A refused spawn egg is not used up (the game uses it up even when the mob is refused, so the mod gives it back). Verification: smoke test at the limit, a spawner spawns nothing more, breeding gives no baby, a spawn egg used by the join bot (`testmod/join-bot`) stays in its inventory, `/summon` fails; a newly generated village keeps its villagers with a villager limit of 0.
+- `DENY-01` (`actions.denyEntities.enabled`): a new mob (an entity that is a `Mob`: animals, monsters, villagers, golems...) that would put a chunk over an entity rule's limit is refused where it is added to the level, whatever its source (natural spawn, spawner, breeding, spawn egg, dispenser, other mods). Never refused: mobs created by a command (`/summon` and the others come from the staff or a datapack, which a refusal would break), entities loaded from disk, entities placed by world generation (which the game adds as if they were new), entities arriving through a portal or a teleport, and every entity that is not a mob (vehicles, armor stands, item frames, paintings: the game uses up their item even when the entity is refused). They are counted, alerted and removable by `REM-01`. A refused spawn egg is not used up (the game uses it up even when the mob is refused, so the mod gives it back). Verification: smoke test at the limit, a spawner spawns nothing more, breeding gives no baby, a spawn egg used by the join bot (`testmod/join-bot`) stays in its inventory, `/summon` still adds the mob, which is counted and alerted; a newly generated village keeps its villagers with a villager limit of 0.
 - `DENY-02` (`actions.denyBlocks.enabled`): a block placed by a player that would put a chunk over a block rule's limit is refused: the block stays in the player's hand and the client's stack is resynced, the client shows no ghost block (both halves of a door or bed), and the player gets an action bar message `Hopper limit reached in this chunk (32)` at most once every 2 s. Players with `chunkquota.bypass` are never refused. Blocks placed by anything else (dispensers, pistons, endermen, mod machines) are counted and alerted, never refused. Verification: smoke test as the join bot (`testmod/join-bot`): placement refused, item count unchanged on the server and in the slot update sent to the client, the block update sent for that position is air, the message received; with the bypass permission, placed.
 
 ### Remove the excess (REM), off by default
@@ -85,7 +85,7 @@ Farms and builds that pile up entities or block entities in one chunk (hundreds 
 
 ### Performance (PERF)
 
-- `PERF-01`: on a scripted reference scene (25 chunks each with 60 animals and 64 hoppers, under every starter rule), the server's mean tick time is measured with the mod and without it (the loader's tps command, 3 runs of 2 minutes after a 1 minute warm-up, median), and recorded in ARCHITECTURE; the time to load a pregenerated area is measured the same way. It is a measurement on the maintainer's machine, not a CI gate. Verification: the measurement script and its recorded results.
+- `PERF-01`: on a scripted reference scene (25 chunks each with 60 animals and 64 hoppers, under every starter rule), the server's mean tick time is measured with the mod and without it (the loader's tps command, 3 runs of 2 minutes after a 1 minute warm-up, median), and recorded in ARCHITECTURE; the time to load a pregenerated area is measured the same way. Targets: at most 5 % more mean tick time and at most 10 % more area load time. It is a measurement on the maintainer's machine, not a CI gate. Verification: the measurement script and its recorded results.
 
 ### Release (REL)
 
@@ -112,8 +112,5 @@ Farms and builds that pile up entities or block entities in one chunk (hundreds 
 
 ## Open questions
 
-- Starter rules and values (alert only): proposed `hoppers` (`minecraft:hopper`) 48, `spawners` (`minecraft:spawner`) 8, `farm-animals` (cow, mooshroom, sheep, pig, chicken, goat, rabbit) 60, `villagers` (`minecraft:villager`) 40, `armor-stands` 32, `item-frames` (item frame and glow item frame) 64, `block-entities` (group) 1024.
-- `DENY-01` refuses `/summon` too: keep, or let commands through?
-- `PERF-01` targets: proposed at most 5 % more mean tick time, and at most 10 % more area load time.
 - Fabric bands: detect a permission API mod at runtime, or op levels only?
 - Intermediate bands 1.20.2 to 1.21.11: ported before 1.0.0, or only the bands of `REL-02`?

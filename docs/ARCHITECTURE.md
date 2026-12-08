@@ -126,4 +126,4 @@ The SPEC requirements map to these parts, added as they are implemented:
 |---|---|---|---|---|
 | 2026-12-08 | c4935c4 | Intel Core i7-13650HX (20 threads), heap 4 GB, OpenJDK 21.0.13, NeoForge 21.1.268 | 19.578 / 19.374 ms (-1.0 %; runs 19.578, 19.853, 19.385 / 19.374, 19.566, 19.350) | 1.705 / 1.726 s (+1.2 %; runs 1.693, 1.749, 1.705 / 1.721, 1.746, 1.726) |
 
-Both differences are within the spread of the runs of one mode.
+Both differences are within the spread of the runs of one mode, and under the `PERF-01` targets (5 % and 10 %).
