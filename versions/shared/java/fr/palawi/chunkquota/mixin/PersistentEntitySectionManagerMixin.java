@@ -1,0 +1,42 @@
+package fr.palawi.chunkquota.mixin;
+
+import fr.palawi.chunkquota.mc.EntityAddSource;
+import fr.palawi.chunkquota.mc.HookTrace;
+import java.util.stream.Stream;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.entity.EntityAccess;
+import net.minecraft.world.level.entity.PersistentEntitySectionManager;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/**
+ * Entities added to a server level (only server levels use this manager). Every add ends in
+ * {@code addEntity(entity, loadedFromDisk)}: fresh spawns, teleports, chunks loaded from disk, and
+ * the entities of world generation, which the game adds as new ones.
+ */
+@Mixin(PersistentEntitySectionManager.class)
+abstract class PersistentEntitySectionManagerMixin {
+    @Inject(method = "addEntity(Lnet/minecraft/world/level/entity/EntityAccess;Z)Z", at = @At("RETURN"))
+    private void chunkquota$added(EntityAccess access, boolean loadedFromDisk, CallbackInfoReturnable<Boolean> cir) {
+        if (HookTrace.enabled() && cir.getReturnValueZ() && access instanceof Entity entity) {
+            HookTrace.reached(
+                    "entity-add:" + EntityAddSource.of(loadedFromDisk).id(),
+                    EntityType.getKey(entity.getType()) + " at "
+                            + entity.blockPosition().toShortString());
+        }
+    }
+
+    @Inject(method = "addWorldGenChunkEntities", at = @At("HEAD"))
+    private void chunkquota$enterWorldGeneration(Stream<?> entities, CallbackInfo ci) {
+        EntityAddSource.enterWorldGeneration();
+    }
+
+    @Inject(method = "addWorldGenChunkEntities", at = @At("RETURN"))
+    private void chunkquota$exitWorldGeneration(Stream<?> entities, CallbackInfo ci) {
+        EntityAddSource.exitWorldGeneration();
+    }
+}
