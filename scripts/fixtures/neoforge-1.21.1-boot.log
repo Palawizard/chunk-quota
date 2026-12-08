@@ -1,0 +1,20 @@
+[08déc.2026 08:50:10.079] [modloading-worker-0/INFO] [chunkquota/]: [chunkquota] loaded on neoforge, band 1.21-1.21.4
+[08déc.2026 08:50:11.697] [Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: Starting minecraft server version 1.21.1
+[08déc.2026 08:50:11.789] [Server thread/WARN] [net.minecraft.server.dedicated.DedicatedServer/]: **** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!
+[08déc.2026 08:50:11.789] [Server thread/WARN] [net.minecraft.server.dedicated.DedicatedServer/]: The server will make no attempt to authenticate usernames. Beware.
+[08déc.2026 08:50:11.789] [Server thread/WARN] [net.minecraft.server.dedicated.DedicatedServer/]: While this makes the game possible to play without internet access, it also opens up the ability for hackers to connect with any username they choose.
+[08déc.2026 08:50:11.789] [Server thread/WARN] [net.minecraft.server.dedicated.DedicatedServer/]: To change this, set "online-mode" to "true" in the server.properties file.
+[08déc.2026 08:50:15.343] [Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: Done (3.546s)! For help, type "help"
+[08déc.2026 08:50:17.211] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: SmokeBot[/127.0.0.1:40676] logged in with entity id 17 at (-29.5, 64.0, 3.5)
+[08déc.2026 08:50:17.225] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: SmokeBot joined the game
+[08déc.2026 08:50:22.296] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: SmokeBot lost connection: Disconnected
+[08déc.2026 08:50:22.296] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: SmokeBot left the game
+[08déc.2026 08:50:22.776] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: [Rcon: Stopping the server]
+[08déc.2026 08:50:22.777] [RCON Client /127.0.0.1 #3/INFO] [net.minecraft.server.rcon.thread.RconClient/]: Thread RCON Client /127.0.0.1 shutting down
+[08déc.2026 08:50:22.783] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping server
+[08déc.2026 08:50:22.784] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving players
+[08déc.2026 08:50:22.784] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving worlds
+[08déc.2026 08:50:23.104] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[smokeworld]'/minecraft:overworld
+[08déc.2026 08:50:24.364] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[smokeworld]'/minecraft:the_nether
+[08déc.2026 08:50:24.367] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[smokeworld]'/minecraft:the_end
+[08déc.2026 08:50:24.372] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage: All dimensions are saved

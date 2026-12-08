@@ -1,0 +1,58 @@
+package fr.palawi.chunkquota.core.action;
+
+import java.util.ArrayDeque;
+
+/**
+ * How many removals a pass may still make (REM-03): at most {@code entitiesPerPass} entities and
+ * {@code blocksPerPass} blocks a pass, and at most {@code perMinute} removals in any 1200 ticks
+ * server-wide. Each removed block or entity is one action. Server thread only.
+ */
+public final class ActionBudget {
+    private static final int MINUTE_TICKS = 1200;
+
+    private final int entitiesPerPass;
+    private final int blocksPerPass;
+    private final int perMinute;
+    private final ArrayDeque<Long> actionTicks = new ArrayDeque<>();
+    private int entitiesThisPass;
+    private int blocksThisPass;
+
+    public ActionBudget(int entitiesPerPass, int blocksPerPass, int perMinute) {
+        if (entitiesPerPass < 0 || blocksPerPass < 0 || perMinute < 0) {
+            throw new IllegalArgumentException("caps must not be negative");
+        }
+        this.entitiesPerPass = entitiesPerPass;
+        this.blocksPerPass = blocksPerPass;
+        this.perMinute = perMinute;
+    }
+
+    public void startPass() {
+        entitiesThisPass = 0;
+        blocksThisPass = 0;
+    }
+
+    /** How many of {@code wanted} entity removals may run now; they are counted as done. */
+    public int takeEntities(long tick, int wanted) {
+        int granted = grant(tick, Math.min(wanted, entitiesPerPass - entitiesThisPass));
+        entitiesThisPass += granted;
+        return granted;
+    }
+
+    /** How many of {@code wanted} block removals may run now; they are counted as done. */
+    public int takeBlocks(long tick, int wanted) {
+        int granted = grant(tick, Math.min(wanted, blocksPerPass - blocksThisPass));
+        blocksThisPass += granted;
+        return granted;
+    }
+
+    private int grant(long tick, int wanted) {
+        while (!actionTicks.isEmpty() && tick - actionTicks.peekFirst() >= MINUTE_TICKS) {
+            actionTicks.removeFirst();
+        }
+        int granted = Math.max(0, Math.min(wanted, perMinute - actionTicks.size()));
+        for (int i = 0; i < granted; i++) {
+            actionTicks.addLast(tick);
+        }
+        return granted;
+    }
+}

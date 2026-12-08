@@ -21,6 +21,12 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 | Package | Where | Holds |
 |---|---|---|
 | `fr.palawi.chunkquota.core` | `core/` | logic with no Minecraft class: today the mod identity and its log and command lines |
+| `fr.palawi.chunkquota.core.config` | `core/` | the config file and its small JSON reader and writer, copied from the maintainer's mod Chunk Pruner |
+| `fr.palawi.chunkquota.core.rules` | `core/` | rules read from the config, their matching and its cache, the exemption model |
+| `fr.palawi.chunkquota.core.count` | `core/` | chunk keys, tallies per chunk and rule, palette count aggregation, recount schedule |
+| `fr.palawi.chunkquota.core.incident` | `core/` | incidents and their registry |
+| `fr.palawi.chunkquota.core.alert` | `core/` | the alert line model, its texts, and the cooldown and server-wide cap |
+| `fr.palawi.chunkquota.core.action` | `core/` | the removal order and the action caps |
 | `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
 | `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins, listed in `chunkquota.mixins.json` |
 | `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint |
@@ -29,12 +35,53 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 
 The loader builds the entrypoint (`ChunkQuotaNeoForge`), which passes the mod version to `ChunkQuotaMod` and logs `[chunkquota] loaded on <loader>, band <band>`. `CommandsMixin` injects at the end of the `Commands` constructor and registers `/chunkquota` on the dispatcher, the same way on every loader.
 
+## Game hooks
+
+Checked by the hook spike on NeoForge 1.21.1 (2026-12-08): with `-Dchunkquota.hookTrace=true`, `HookTrace` logs the first time each hook fires, and the smoke test waits for every line. Every mixin injection is required (`defaultRequire: 1`), so a missing target stops the server at startup.
+
+| Hook | Mixin and target | Fired in the spike by |
+|---|---|---|
+| Block change | `LevelChunkMixin`, return of `LevelChunk.setBlockState(BlockPos, BlockState, boolean)`, non-null old state on a server level | a block the game changed after startup (a mushroom becoming air), then `setblock` |
+| Chunk load, unload | `LevelChunkMixin`, `LevelChunk.setLoaded(boolean)`: true once the chunk is full, false when it unloads, both on the server thread | spawn chunks at startup; `forceload remove` of a far area |
+| Entity add, with its source | `PersistentEntitySectionManagerMixin`, return of `addEntity(EntityAccess, boolean loadedFromDisk)` when it returns true; source from `EntityAddTracker` (core), whose world generation and teleport marks are cleared at the head of `ServerLevel.tick` when a call ended with an exception | new: an item from `/give`; world generation: a pig of a generated chunk (`addWorldGenChunkEntities`); teleport: a cow sent to the Nether (`ServerLevelMixin`, `ServerLevel.addDuringTeleport`); disk: a minecart of a far area loaded again |
+| Entity chunk change | `EntitySectionCallbackMixin`, `PersistentEntitySectionManager$Callback.onMove`, section key before and after | a cow walking over a chunk border near spawn |
+| Entity removal | `EntitySectionCallbackMixin`, head of `Callback.onRemove(RemovalReason)` | `discarded` (the `/give` item), `unloaded_with_player` (the join bot leaving), `unloaded_to_chunk` (a horse of an unloaded chunk), `changed_dimension`, `killed` |
+| Block placement from an item | `BlockItemMixin`, head of `BlockItem.place(BlockPlaceContext)` | the join bot placing stone (player), a dispenser placing a shulker box (no player) |
+| Spawn egg | `SpawnEggItemMixin`, head of `SpawnEggItem.useOn(UseOnContext)` | the join bot using a cow spawn egg |
+
+Facts seen in the spike: `/give` adds an item entity and discards it at once; players also reach the entity add and removal hooks (the counting skips them, `RULE-02`). On NeoForge, players join through `addEntityWithoutEvent`, which does not pass through `addEntity`.
+
+## Rules
+
+`RuleSet.read` turns the parsed `rules` list into `Rule` records; a rule's index in the list is its index everywhere else (tallies, incidents). A target is an id or a tag with its namespace, or a plain word naming a group of the rule's kind: a mob category for entity rules, `block_entities` for block rules. The band gives what the game knows about a block state or an entity type through `TargetFacts` (id, tag membership, group). `RuleMatcher` keeps, per block state or entity type, the indexes of the rules it matches, in a fastutil identity map; it is cleared on a datapack reload, and a config reload builds a new one. A rule's dimensions are checked by the caller, so one cache serves every dimension. `Exemption` gives the first `RULE-02` reason an entity is left out; the band passes the facts and asks again at each recount and before each removal.
+
+The matching tests run on `core/src/test/resources/target-facts-1.21.1-neoforge.json`: real ids, tags (nested tags resolved), mob categories and block entity holders of a few types, taken from the NeoForge 21.1.268 sources and data.
+
+## Counting
+
+`ChunkKeys` packs chunk coordinates like the game's `ChunkPos.asLong` (`CNT-05`, tested against values printed by the game). A `ChunkTallies` holds, for one dimension and one kind, a fastutil map from chunk key to an array of one count per rule plus their total: an update is a map lookup and a few array writes, and a chunk whose total falls to zero leaves the map. Block tallies are set when a chunk loads, from the game's per-section palette count summed by `PaletteCounts`, then follow every block change (old state minus one, new state plus one) and are dropped when the chunk unloads. Entity tallies follow adds, removals and chunk changes, so unloaded entities leave by their own removal. A count never goes below zero; the recount fixes any drift. `RecountSchedule` starts a pass every `recount.seconds` (or when the previous pass ends, if later) over the chunks loaded at its start, at most `recount.chunksPerTick` a tick.
+
+The aggregation test runs on `core/src/test/resources/chunk-251-251-1.21.1.json`: the palette states and counts of every section of one chunk of the smoke test world, read from its region file.
+
+## Incidents and alerts
+
+`IncidentRegistry` keeps the incidents of the server run. The band gives it each new count of a rule in a chunk (on change, at chunk load for every rule, at recount); the first count over the limit opens an incident, which the band completes with its main position. The open incidents are found by dimension, then by chunk key in a fastutil map, then by rule index, so a count at or under the limit with no open incident costs two lookups. An incident's close countdown starts when its count is at or under the limit, stops when it goes over again or when its chunk unloads, and closes the incident after `incidents.closeAfterSeconds`. From the unload until the band reports the chunk loaded again, the counts of its open incidents are ignored, so the entities leaving with the unload cannot close them. Past `incidents.keep` incidents, the oldest closed ones are dropped; an open incident is never dropped, since it still has to close and log its close.
+
+`AlertMessages` builds the staff line as an `AlertLine` (parts with a colour, a click action and a hover text) that the band turns into a `Component`, and the console lines. `AlertGate` decides which lines reach staff chat: the cooldown per dimension, chunk and rule (an action line passes it), then the cap per 1200 ticks, whose overflow becomes one folded line when the window has room.
+
+## Removal
+
+`RemovalOrder` picks what a removal pass takes from a chunk over a rule's limit: the counted targets sorted in removal order (entities by UUID; blocks highest y first, then x, then z), and the excess over the limit taken from the front of that order, so blocks go from the top, at most the number the pass may still remove. `ActionBudget` gives that number: what is left of the per-pass caps of each kind, within the removals allowed in the last 1200 ticks server-wide. Each removed block or entity is one action.
+
+## Configuration
+
+`Config` reads `config/chunkquota.json`: each known key is checked (type and range) and an error names it, missing keys take their default, and `toJson` writes back the file's keys as they were, unknown ones included, plus the missing known keys. A missing `rules` key gives the starter rules (alert only); an empty list counts nothing. `Config.startup` writes the defaults when the file is absent, and falls back to the defaults (every action off) with the error when the file cannot be read, cannot be written or has an error, without touching it. Defaults the SPEC leaves open: `recount.chunksPerTick` is 4.
+
 ## Planned components
 
 The SPEC requirements map to these parts, added as they are implemented:
 
-- Core: rule model and matching (`RULE`), per-chunk tallies keyed by packed chunk longs in fastutil maps (`CNT`), incidents and their hysteresis (`INC`, `ALR-02`), alert cooldown and server-wide cap (`ALR-03`), the alert message model, and the config reader (`CFG`).
-- Bands: hooks on chunk load and unload, block changes in `LevelChunk.setBlockState`, entity add, remove and section changes; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
+- Bands: the counting fed by the game hooks above; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
 
 ## Performance and measurements
 

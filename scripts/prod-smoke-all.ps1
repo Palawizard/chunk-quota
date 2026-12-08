@@ -34,7 +34,7 @@ function Add-Result {
 }
 
 $smokeInputs = @('prod-smoke.ps1', 'smoke-scenarios.ps1', 'smoke-helpers.ps1', 'common.ps1' | ForEach-Object { Join-Path $PSScriptRoot $_ }) +
-    @('testmod/join-bot/JoinBot.java', 'gradle.properties', 'versions/version-matrix.json' | ForEach-Object { Join-Path $ProjectRoot $_ })
+    @('testmod/join-bot/JoinBot.java', 'testmod/join-bot/JoinBotProfile.java', 'gradle.properties', 'versions/version-matrix.json' | ForEach-Object { Join-Path $ProjectRoot $_ })
 
 function Get-InputHash {
     # Taken before the run: a file edited while the server runs must not count as tested.

@@ -1,5 +1,6 @@
 # Tests the helpers of common.ps1 whose behaviour differs between Windows PowerShell 5.1 and
-# PowerShell 7, and the retry rule of the RCON client. CI runs it with both.
+# PowerShell 7, the retry rule of the RCON client and the verdict of a smoke boot. CI runs it
+# with both.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'smoke-helpers.ps1')
@@ -122,6 +123,54 @@ try {
 
     $result = Test-FakeRcon -Mode 'drop-after-command' -Retries 3
     Assert-That (($result.Error -like "RCON 'ping'*failed*") -and ($result.Connections -eq 1) -and ($result.Commands -eq 1)) 'Invoke-Rcon never sends a command twice'
+
+    # Lines of a real smoke boot (NeoForge 1.21.1, 2026-12-08): the mod's loaded line, the
+    # offline mode warnings, the join and the RCON stop up to the save. Each case breaks one part.
+    $bootLog = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures/neoforge-1.21.1-boot.log') -Raw
+    $loaded = '[chunkquota] loaded on neoforge, band 1.21-1.21.4'
+    # The timestamp of the fixture's first line, for the warning lines the cases add.
+    $stamp = (($bootLog -split ' ')[0..1]) -join ' '
+    function Get-LikeLiteral([string]$Text) { [System.Management.Automation.WildcardPattern]::Escape($Text) }
+    function Get-Verdict {
+        param([hashtable]$Change = @{})
+        $verdictArgs = @{
+            Log = $bootLog; ModId = 'chunkquota'; ExpectedLine = $loaded; Started = $true; StopSent = $true
+            Killed = $false; ExitCode = 0; LastRconError = $null; TimeoutMinutes = 10
+            StdoutPath = (Join-Path $dir 'stdout.log'); StderrPath = (Join-Path $dir 'stderr.log')
+        }
+        foreach ($key in $Change.Keys) { $verdictArgs[$key] = $Change[$key] }
+        return Get-SmokeVerdict @verdictArgs
+    }
+    function Test-OneProblem {
+        param([hashtable]$Change, [string]$Like, [string]$Name)
+        $problems = @((Get-Verdict $Change).Problems)
+        Assert-That (($problems.Count -eq 1) -and ($problems[0] -like $Like)) $Name
+        if ($problems.Count -ne 1) { Write-Host "     problems: $($problems -join ' | ')" }
+    }
+
+    $verdict = Get-Verdict
+    Assert-That ((@($verdict.Problems).Count -eq 0) -and ($verdict.LoadedLine.EndsWith($loaded))) 'Get-SmokeVerdict passes a clean boot and finds the loaded line'
+    Test-OneProblem @{ Log = $bootLog.Replace($loaded, '[chunkquota] starting') } "*no '$(Get-LikeLiteral $loaded)' line*" 'Get-SmokeVerdict fails a boot without the loaded line'
+    Test-OneProblem @{ StopSent = $false; LastRconError = 'Connection refused' } '*could not be stopped over RCON: Connection refused' 'Get-SmokeVerdict fails a server RCON could not stop'
+    Test-OneProblem @{ Killed = $true; ExitCode = 137 } '*did not exit within 60 s*' 'Get-SmokeVerdict fails a server killed after the stop command'
+    Test-OneProblem @{ ExitCode = 1 } '*exited with code 1 after the stop command*' 'Get-SmokeVerdict fails a non-zero exit code'
+    Test-OneProblem @{ Log = $bootLog.Replace('All dimensions are saved', 'Saving chunks') } '*did not finish saving*' 'Get-SmokeVerdict fails a boot that did not save the world'
+    $modWarnings = @(
+        "[modloading-worker-0/WARN] [chunkquota/]: config file is invalid",
+        "[main/ERROR] [net.neoforged.fml.loading.moddiscovery.ModFileParser/]: mod:chunkquota has no pack.mcmeta",
+        "[main/WARN] [mixin/]: Error loading class from chunkquota.mixins.json"
+    )
+    foreach ($warning in $modWarnings) {
+        Test-OneProblem @{ Log = "$bootLog$stamp $warning" } "*about the mod: *$(Get-LikeLiteral $warning)" "Get-SmokeVerdict fails on '$warning'"
+    }
+
+    Set-Content -LiteralPath (Join-Path $dir 'stdout.log') -Encoding utf8 -Value 'Exception in thread "main" java.lang.ExceptionInInitializerError'
+    Set-Content -LiteralPath (Join-Path $dir 'stderr.log') -Encoding utf8 -Value 'Caused by: java.lang.NullPointerException'
+    $problems = @((Get-Verdict @{ Log = ''; Started = $false; StopSent = $false; ExitCode = 1 }).Problems)
+    Assert-That (($problems.Count -eq 2) -and ($problems[0] -like "*never reached*exited with code 1.") -and
+        ($problems[1] -like '*ExceptionInInitializerError*NullPointerException*')) 'Get-SmokeVerdict fails a server that never started and shows its output'
+    $problems = @((Get-Verdict @{ Log = ''; Started = $false; StopSent = $false; Killed = $true; ExitCode = $null }).Problems)
+    Assert-That ($problems[0] -like '*still starting after 10 min.') 'Get-SmokeVerdict fails a server still starting at the deadline'
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force
 }

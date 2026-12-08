@@ -217,3 +217,7 @@ jobs:
       - name: Check every band and loader JAR
         shell: pwsh
         run: ./scripts/check-release-artifacts.ps1 -ArtifactsRoot release
+
+      - name: Test the JAR check on broken copies
+        shell: pwsh
+        run: ./scripts/test-release-artifacts.ps1 -ArtifactsRoot release

@@ -1,6 +1,7 @@
 # Helpers dot-sourced by prod-smoke.ps1 after common.ps1: the protocol of each Minecraft version
-# the smoke test joins, server log waits, a small RCON client and the headless join client from
-# testmod/join-bot. Works on Windows PowerShell 5.1 and on PowerShell 7.
+# the smoke test joins, server log waits, the verdict of a server boot, a small RCON client and
+# the headless join client from testmod/join-bot. Works on Windows PowerShell 5.1 and on
+# PowerShell 7.
 
 $minecraftVersions = @{
     '1.20.1' = @{ Java = 17; Protocol = 763 }
@@ -34,6 +35,53 @@ function Wait-ServerLog {
         Start-Sleep -Milliseconds 500
     }
     throw "The server log has no '$Pattern' after $Seconds s."
+}
+
+function Get-SmokeVerdict {
+    # End-of-boot checks of the smoke test. Returns the problems found (none when the boot
+    # passed) and the mod's loaded line. $ExitCode is null when the process is still running.
+    param(
+        [string]$Log,
+        [string]$ModId,
+        [string]$ExpectedLine,
+        [bool]$Started,
+        [bool]$StopSent,
+        [bool]$Killed,
+        [Nullable[int]]$ExitCode,
+        [string]$LastRconError,
+        [int]$TimeoutMinutes,
+        [string]$StdoutPath,
+        [string]$StderrPath
+    )
+    $nl = [Environment]::NewLine
+    $problems = New-Object System.Collections.Generic.List[string]
+    $loadedLine = $null
+    if (-not $Started) {
+        $state = "it exited with code $ExitCode"
+        if ($Killed) { $state = "it was still starting after $TimeoutMinutes min" }
+        $problems.Add("never reached 'Done! For help': $state.")
+        $stdoutTail = (Get-Content -LiteralPath $StdoutPath -Tail 40 -ErrorAction SilentlyContinue) -join $nl
+        $stderrTail = (Get-Content -LiteralPath $StderrPath -Tail 20 -ErrorAction SilentlyContinue) -join $nl
+        $problems.Add("end of the server output:$nl$stdoutTail$nl$stderrTail")
+    } else {
+        $lines = $Log -split "`r?`n"
+        $loadedLine = $lines | Where-Object { $_.Contains($ExpectedLine) } | Select-Object -First 1
+        if (-not $loadedLine) { $problems.Add("the log has no '$ExpectedLine' line.") }
+        if (-not $StopSent) {
+            $problems.Add("it could not be stopped over RCON: $LastRconError")
+        } elseif ($Killed) {
+            $problems.Add('it did not exit within 60 s of the stop command and was killed.')
+        } elseif ($ExitCode -ne 0) {
+            $problems.Add("it exited with code $ExitCode after the stop command.")
+        }
+        if ($Log -notmatch 'All dimensions are saved') { $problems.Add('it did not finish saving the world on shutdown.') }
+        # The mod's own logger, the loader warning about the mod's resources (pack.mcmeta), and
+        # Mixin messages about the mod's mixin config or refmap.
+        $modPattern = "/(WARN|ERROR)\].*(\[$ModId/|mod:$ModId|$ModId\.(mixins|refmap)\.json)"
+        $modProblem = @($lines | Where-Object { $_ -match $modPattern }) | Select-Object -First 1
+        if ($modProblem) { $problems.Add("it logged a warning or an error about the mod: $($modProblem.Trim())") }
+    }
+    return @{ Problems = $problems.ToArray(); LoadedLine = $loadedLine }
 }
 
 function Stop-ProcessTree {
@@ -121,7 +169,8 @@ function Install-JoinBotClasses {
     $javacName = 'javac'
     if ($OnWindows) { $javacName = 'javac.exe' }
     $javac = Join-Path (Split-Path -Parent $JavaExe) $javacName
-    & $javac -d $Destination (Join-Path $ProjectRoot 'testmod/join-bot/JoinBot.java')
+    $sources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'testmod/join-bot') -Filter '*.java' -File | ForEach-Object { $_.FullName })
+    & $javac -d $Destination $sources
     if ($LASTEXITCODE -ne 0) { throw "javac failed on the join bot (exit code $LASTEXITCODE)." }
 }
 
