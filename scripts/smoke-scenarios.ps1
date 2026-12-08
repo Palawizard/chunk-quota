@@ -11,7 +11,10 @@
 #     entity add from each source, entity chunk change, entity removal, block placement by a
 #     dispenser. The trace logs each hook once per boot, so a wait proves that the hook was
 #     reached during the boot, not that this step reached it.
+# Then the quota scenarios of smoke-quota.ps1, and a second boot with a broken config file.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
+
+. (Join-Path $PSScriptRoot 'smoke-quota.ps1')
 
 function Get-SmokeServerProperties {
     return @()
@@ -50,10 +53,10 @@ function Wait-SmokeLoaded {
 }
 
 function Wait-JoinBotLog {
-    param([string]$Pattern, [int]$Seconds = 30)
+    param([string]$Pattern, [int]$Seconds = 30, [string]$Name = 'SmokeBot')
     $deadline = (Get-Date).AddSeconds($Seconds)
-    while ((Get-JoinBotLog $serverDir 'SmokeBot') -notmatch $Pattern) {
-        if ((Get-Date) -gt $deadline) { throw "The join bot log has no '$Pattern' after $Seconds s." }
+    while ((Get-JoinBotLog $serverDir $Name) -notmatch $Pattern) {
+        if ((Get-Date) -gt $deadline) { throw "The join bot log of $Name has no '$Pattern' after $Seconds s." }
         Start-Sleep -Milliseconds 250
     }
 }
@@ -204,10 +207,12 @@ function Invoke-SmokeScenarios {
     param([string]$JavaExe, [string[]]$LaunchArgs)
 
     $traceArgs = @("-D$($modProps['mod_id']).hookTrace=true") + $LaunchArgs
-    Invoke-Server -JavaExe $JavaExe -LaunchArgs $traceArgs -Boot 'boot 1: command, join and hooks' -WhileRunning {
+    Invoke-Server -JavaExe $JavaExe -LaunchArgs $traceArgs -Boot 'boot 1: command, join, hooks and quotas' -WhileRunning {
         $expected = [regex]::Escape("$($modProps['mod_name']) $($modProps['mod_version'])")
         Invoke-SmokeRcon -Command $modProps['mod_id'] -Pattern "^$expected$" | Out-Null
         Invoke-SmokeJoin -JavaExe $JavaExe
         Invoke-SmokeWorldHooks
+        Invoke-SmokeQuota -JavaExe $JavaExe
     } | Out-Null
+    Invoke-SmokeBrokenConfig -JavaExe $JavaExe -LaunchArgs $LaunchArgs
 }

@@ -1,0 +1,231 @@
+# Quota scenarios of the production-JAR smoke test, dot-sourced by smoke-scenarios.ps1 with the
+# same variables. Boot 1 runs Invoke-SmokeQuota after the hook scenarios, on the config file the
+# mod wrote at startup (the starter rules), with two join clients: StaffBot (op level 2) and
+# PlainBot (no op):
+#   - the config file written at startup holds the starter rules;
+#   - 49 hoppers open a starter-rule incident: StaffBot gets the alert line with its teleport
+#     click, PlainBot gets nothing and is refused /chunkquota tp;
+#   - as StaffBot: tp to the incident, here, alerts off (a new incident sends nothing) and on, top
+#     with its buttons; over RCON: status, list, top with three chunks in order;
+#   - reload to the smoke rules (hoppers 4, cows 2, short timers); in the far area: hoppers
+#     filled, kept over an unload and a load with one alert, broken and closed; cows summoned,
+#     moved across a chunk border and killed; a named cow not counted, and a cow named after it
+#     was counted left out by the next recount.
+# Boot 2, Invoke-SmokeBrokenConfig: a config file with an error: status says the defaults are in
+# use, reload keeps them, and the file is left as it was.
+# Works on Windows PowerShell 5.1 and on PowerShell 7.
+
+$smokeRules = @'
+{
+  "alerts": {"cooldownSeconds": 0, "maxLinesPerMinute": 1000},
+  "incidents": {"closeAfterSeconds": 1},
+  "recount": {"seconds": 2},
+  "rules": [
+    {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 4},
+    {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 2}
+  ]
+}
+'@
+
+function Get-SmokeConfigPath {
+    return Join-Path $serverDir "config/$($modProps['mod_id']).json"
+}
+
+function Write-SmokeConfig {
+    # Without a byte order mark, which Windows PowerShell 5.1 adds with -Encoding utf8.
+    param([string]$Text)
+    [System.IO.File]::WriteAllText((Get-SmokeConfigPath), $Text)
+}
+
+function Get-SmokeLogOffset {
+    return (Get-ServerLogText $serverDir).Length
+}
+
+function Wait-SmokeLog {
+    # Waits for a line of this boot's log after $Offset and returns its match.
+    param([string]$Pattern, [int]$Offset, [int]$Seconds = 30)
+    Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern $Pattern -Seconds $Seconds -Offset $Offset
+    return [regex]::Match((Get-ServerLogText $serverDir).Substring($Offset), $Pattern)
+}
+
+function Send-SmokeBotRun {
+    # The client runs the command as the player, with the player's own permissions.
+    param([string]$Name, [string]$Command)
+    Invoke-SmokeRcon -Command "tellraw $Name `"joinbot:run $Command`"" -Pattern '^$' | Out-Null
+}
+
+function Get-SmokeCount {
+    # The count of a rule in the chunk of a block, from /chunkquota here run at that block.
+    param([int]$X, [int]$Z, [string]$Rule)
+    $answer = Invoke-SmokeRcon -Command "execute positioned $X 200 $Z run chunkquota here"
+    $found = [regex]::Match($answer, "(?m)^$Rule (\d+)/\d+")
+    if (-not $found.Success) { throw "here at $X $Z has no $Rule line: $answer" }
+    return [int]$found.Groups[1].Value
+}
+
+function Wait-SmokeCount {
+    param([int]$X, [int]$Z, [string]$Rule, [int]$Count, [int]$Seconds = 15)
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while (($last = Get-SmokeCount $X $Z $Rule) -ne $Count) {
+        if ((Get-Date) -gt $deadline) { throw "here at $X $Z gives $Rule $last, expected $Count after $Seconds s." }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+function Assert-SmokeAlertCount {
+    param([string]$Name, [int]$Id, [int]$Count)
+    $found = ([regex]::Matches((Get-JoinBotLog $serverDir $Name), "chat: \[Chunk Quota\] #$Id ")).Count
+    if ($found -ne $Count) { throw "$Name got $found alert line(s) for incident #$Id, expected $Count." }
+}
+
+function Invoke-SmokeStarterRules {
+    # The two clients stand where they joined; 49 hoppers in a loaded chunk two chunks east.
+    $config = Get-Content -LiteralPath (Get-SmokeConfigPath) -Raw
+    if ($config -notmatch '"farm-animals"' -or $config -notmatch '"limit": 48') { throw "The config written at startup has no starter rules: $config" }
+    $position = Invoke-SmokeRcon -Command 'data get entity StaffBot Pos' -Pattern 'entity data'
+    $coordinates = [regex]::Match($position, '\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]')
+    $x0 = ([Math]::Floor([double]::Parse($coordinates.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) / 16) + 2) * 16
+    $z0 = [Math]::Floor([double]::Parse($coordinates.Groups[3].Value, [Globalization.CultureInfo]::InvariantCulture) / 16) * 16
+
+    $offset = Get-SmokeLogOffset
+    Invoke-SmokeRcon -Command "fill $x0 230 $z0 $($x0 + 6) 230 $($z0 + 6) minecraft:hopper" -Pattern 'Successfully filled 49' | Out-Null
+    $opened = Wait-SmokeLog -Offset $offset -Pattern '\[Chunk Quota\] #(\d+) hoppers 49/48 at minecraft:overworld (-?\d+) 230 (-?\d+),'
+    $id = [int]$opened.Groups[1].Value
+    $ix = [int]$opened.Groups[2].Value
+    $iz = [int]$opened.Groups[3].Value
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat: \[Chunk Quota\] #$id hoppers 49/48 at minecraft:overworld $ix 230 $iz \[Teleport\] \[Show\]"
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat click: run_command /chunkquota tp $id\b"
+    Start-Sleep -Seconds 1
+    if ((Get-JoinBotLog $serverDir 'PlainBot') -match 'Chunk Quota') { throw 'PlainBot, without op, got an alert line.' }
+    Send-SmokeBotRun -Name 'PlainBot' -Command "chunkquota tp $id"
+    Wait-JoinBotLog -Name 'PlainBot' -Pattern 'chat: .*command\.unknown'
+    Write-Host '  a starter rule alerted StaffBot with its buttons, and PlainBot got no alert and no tp'
+
+    Send-SmokeBotRun -Name 'StaffBot' -Command "chunkquota tp $id"
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat: Teleported to incident #$id at minecraft:overworld $ix 230 $iz"
+    $at = [string]::Format([Globalization.CultureInfo]::InvariantCulture, 'at {0:0.0} 231.0 {1:0.0}', $ix + 0.5, $iz + 0.5)
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern ([regex]::Escape($at))
+    Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota here'
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat: \[Chunk Quota\] Chunk $($x0 / 16) $($z0 / 16) in minecraft:overworld"
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern 'chat: hoppers 49/48'
+    Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota tp 9999'
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern 'chat: No incident #9999'
+
+    Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota alerts off'
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern 'chat: \[Chunk Quota\] Alerts off'
+    $offset = Get-SmokeLogOffset
+    Invoke-SmokeRcon -Command "fill $x0 230 $($z0 + 16) $($x0 + 6) 230 $($z0 + 22) minecraft:hopper" -Pattern 'Successfully filled 49' | Out-Null
+    $second = [int](Wait-SmokeLog -Offset $offset -Pattern '\[Chunk Quota\] #(\d+) hoppers 49/48').Groups[1].Value
+    Start-Sleep -Seconds 1
+    Assert-SmokeAlertCount -Name 'StaffBot' -Id $second -Count 0
+    Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota alerts on'
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern 'chat: \[Chunk Quota\] Alerts on'
+
+    # CMD-02: three chunks at 30, 20 and 10 hoppers come in that order, after the two over the limit.
+    $counts = @{ 30 = @(($x0 + 16), $z0); 20 = @(($x0 + 16), ($z0 + 16)); 10 = @($x0, ($z0 - 16)) }
+    foreach ($count in $counts.Keys) {
+        $cx = $counts[$count][0]
+        $cz = $counts[$count][1]
+        Invoke-SmokeRcon -Command "fill $cx 230 $cz $($cx + 9) 230 $($cz + $count / 10 - 1) minecraft:hopper" -Pattern "Successfully filled $count" | Out-Null
+    }
+    $top = Invoke-SmokeRcon -Command 'chunkquota top hoppers' -Pattern '^\[Chunk Quota\] Top chunks for hoppers'
+    $order = '(?s)hoppers 49/48.*hoppers 49/48.*chunk {0} {1}: hoppers 30/48.*chunk {2} {3}: hoppers 20/48.*chunk {4} {5}: hoppers 10/48' -f `
+        ($counts[30][0] / 16), ($counts[30][1] / 16), ($counts[20][0] / 16), ($counts[20][1] / 16), ($counts[10][0] / 16), ($counts[10][1] / 16)
+    if ($top -notmatch $order) { throw "top hoppers is not in ratio order: $top" }
+    Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota top hoppers'
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat click: run_command /chunkquota tp $second\b"
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat click: run_command /execute in minecraft:overworld run tp @s $($counts[30][0] + 8) -?\d+ $($counts[30][1] + 8)\b"
+
+    Invoke-SmokeRcon -Command 'chunkquota status' -Pattern '(?s)^\[Chunk Quota\] Chunk Quota [^,]+, config ok.*7 rules, \d+ loaded chunks counted.*\d+ open, \d+ kept incidents' | Out-Null
+    Invoke-SmokeRcon -Command 'chunkquota list' -Pattern "(?s)^\[Chunk Quota\] Incidents, page 1/\d+ .*#$second hoppers 49/48 .*#$id hoppers 49/48 " | Out-Null
+    Invoke-SmokeRcon -Command 'chunkquota list 99' -Pattern '^\[Chunk Quota\] No page 99, pages 1 to \d+' | Out-Null
+    Write-Host '  tp, here, alerts off and on, top, status and list answered as expected'
+    return $id
+}
+
+function Invoke-SmokeReloadedRules {
+    # In the far area of the hook scenarios, still forced loaded, with no player near.
+    param([int]$StarterId)
+    $area = '4000 4000 4095 4095'
+    Invoke-SmokeRcon -Command 'kill @e[type=minecraft:cow,x=4000,y=-64,z=4000,dx=96,dy=400,dz=96]' | Out-Null
+    Write-SmokeConfig $smokeRules
+    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 2 rules' | Out-Null
+    Invoke-SmokeRcon -Command 'chunkquota list' -Pattern "#$StarterId hoppers 49/4 " | Out-Null
+
+    $offset = Get-SmokeLogOffset
+    Invoke-SmokeRcon -Command 'fill 4040 200 4040 4044 200 4040 minecraft:hopper' -Pattern 'Successfully filled 5' | Out-Null
+    $id = [int](Wait-SmokeLog -Offset $offset -Pattern '\[Chunk Quota\] #(\d+) hoppers 5/4 at minecraft:overworld \d+ 200 4040, chunk 252 252').Groups[1].Value
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat: \[Chunk Quota\] #$id hoppers 5/4"
+    Invoke-SmokeRcon -Command "forceload remove $area" -Pattern '^Unmarked \d+ chunks' | Out-Null
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Invoke-SmokeRcon -Command 'execute if loaded 4040 200 4040') -match '^Test passed') {
+        if ((Get-Date) -gt $deadline) { throw 'The far area is still loaded 30 s after forceload remove.' }
+        Start-Sleep -Milliseconds 500
+    }
+    Invoke-SmokeRcon -Command "forceload add $area" -Pattern '^Marked \d+ chunks' | Out-Null
+    Wait-SmokeLoaded @('4040 200 4040')
+    Wait-SmokeCount -X 4040 -Z 4040 -Rule 'hoppers' -Count 5
+    Start-Sleep -Seconds 3
+    $reopened = [regex]::Matches((Get-ServerLogText $serverDir).Substring($offset), 'hoppers 5/4 at minecraft:overworld \d+ 200 4040, chunk 252 252').Count
+    if ($reopened -ne 1) { throw "The hopper chunk opened $reopened incidents over an unload and a load, expected 1." }
+    Assert-SmokeAlertCount -Name 'StaffBot' -Id $id -Count 1
+    Invoke-SmokeRcon -Command 'fill 4040 200 4040 4044 200 4040 minecraft:air' -Pattern 'Successfully filled 5' | Out-Null
+    Wait-SmokeLog -Offset $offset -Pattern "\[Chunk Quota\] #$id hoppers closed at 0/4 in minecraft:overworld chunk 252 252" | Out-Null
+    Write-Host '  hoppers opened one incident, kept it over an unload and a load, and closed it once broken'
+
+    # NoAI cows neither move nor fall, but take damage inside blocks.
+    Invoke-SmokeRcon -Command 'fill 4048 200 4032 4095 205 4047 minecraft:air' -Pattern 'Successfully filled|No blocks were filled' | Out-Null
+    $offset = Get-SmokeLogOffset
+    foreach ($dz in 0, 2, 4) {
+        Invoke-SmokeRcon -Command "summon minecraft:cow 4056.5 201 $(4040 + $dz).5 {NoAI:1b,Tags:[`"cq_cow`"]}" -Pattern 'Summoned' | Out-Null
+    }
+    $cows = [int](Wait-SmokeLog -Offset $offset -Pattern '\[Chunk Quota\] #(\d+) cows 3/2 at minecraft:overworld 4056 201 4044, chunk 253 252').Groups[1].Value
+    Invoke-SmokeRcon -Command 'tp @e[tag=cq_cow,limit=1,sort=nearest,x=4056,y=201,z=4040] 4072.5 201 4040.5' -Pattern 'Teleported' | Out-Null
+    Wait-SmokeCount -X 4056 -Z 4040 -Rule 'cows' -Count 2
+    Wait-SmokeCount -X 4072 -Z 4040 -Rule 'cows' -Count 1
+    Wait-SmokeLog -Offset $offset -Pattern "\[Chunk Quota\] #$cows cows closed at 2/2 in minecraft:overworld chunk 253 252" | Out-Null
+    Invoke-SmokeRcon -Command 'kill @e[tag=cq_cow,x=4064,y=190,z=4032,dx=16,dy=30,dz=16]' -Pattern 'Killed' | Out-Null
+    Wait-SmokeCount -X 4072 -Z 4040 -Rule 'cows' -Count 0
+    Write-Host '  cows opened an incident, moved across a chunk border and were killed, with the counts following'
+
+    Invoke-SmokeRcon -Command "summon minecraft:cow 4088.5 201 4040.5 {NoAI:1b,CustomName:'`"Daisy`"'}" -Pattern 'Summoned' | Out-Null
+    Invoke-SmokeRcon -Command 'summon minecraft:cow 4088.5 201 4044.5 {NoAI:1b,Tags:["cq_rename"]}' -Pattern 'Summoned' | Out-Null
+    Wait-SmokeCount -X 4088 -Z 4040 -Rule 'cows' -Count 1
+    Invoke-SmokeRcon -Command "data merge entity @e[tag=cq_rename,limit=1] {CustomName:'`"Rosie`"'}" -Pattern 'Modified entity data' | Out-Null
+    Wait-SmokeCount -X 4088 -Z 4040 -Rule 'cows' -Count 0
+    Write-Host '  a named cow was not counted, and a cow named after it was counted left the count at the recount'
+}
+
+function Invoke-SmokeQuota {
+    param([string]$JavaExe)
+    $settings = Get-MinecraftVersionSettings $band.compileTarget
+    $bots = @()
+    try {
+        foreach ($name in 'StaffBot', 'PlainBot') {
+            $offset = Get-SmokeLogOffset
+            $bots += Start-JoinBotProcess -JavaExe $JavaExe -ClassDir 'join-bot' -WorkDir $serverDir -Port $ServerPort `
+                -Protocol $settings.Protocol -Name $name -StaySeconds 240 -ViewDistance 4
+            Wait-SmokeLog -Offset $offset -Pattern "$name\[[^\]]*\] logged in" -Seconds 120 | Out-Null
+        }
+        Invoke-SmokeRcon -Command 'op StaffBot' -Pattern 'Made StaffBot a server operator|Nothing changed' | Out-Null
+        Invoke-SmokeRcon -Command 'deop PlainBot' -Pattern 'Made PlainBot no longer a server operator|Nothing changed' | Out-Null
+        $starterId = Invoke-SmokeStarterRules
+        Invoke-SmokeReloadedRules -StarterId $starterId
+    } finally {
+        foreach ($bot in $bots) { Stop-ProcessTree $bot }
+    }
+}
+
+function Invoke-SmokeBrokenConfig {
+    param([string]$JavaExe, [string[]]$LaunchArgs)
+    $broken = '{"rules": 3}'
+    Write-SmokeConfig $broken
+    Invoke-Server -JavaExe $JavaExe -LaunchArgs $LaunchArgs -Boot 'boot 2: broken config' `
+        -ExpectedModError 'config error, defaults in use|reload failed, previous config kept' -WhileRunning {
+        Invoke-SmokeRcon -Command 'chunkquota status' -Pattern '^\[Chunk Quota\] Chunk Quota [^,]+, config error, defaults in use: .*rules must be a list of rules' | Out-Null
+        Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config error, previous config kept: ' | Out-Null
+        Write-Host '  a broken config file left the defaults in use, said so in status, and reload kept them'
+    } | Out-Null
+    $after = [System.IO.File]::ReadAllText((Get-SmokeConfigPath))
+    if ($after -ne $broken) { throw "The broken config file was changed: $after" }
+}
