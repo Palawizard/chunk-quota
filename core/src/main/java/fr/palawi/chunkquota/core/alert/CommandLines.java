@@ -119,7 +119,9 @@ public final class CommandLines {
 
     public static AlertLine reloaded(int rules, int closed) {
         return summary("Config reloaded: " + rules + (rules == 1 ? " rule" : " rules")
-                + (closed == 0 ? "" : ", " + closed + " incidents of removed rules closed"));
+                + (closed == 0
+                        ? ""
+                        : ", " + closed + (closed == 1 ? " incident" : " incidents") + " of removed rules closed"));
     }
 
     public static AlertLine reloadFailed(String error) {

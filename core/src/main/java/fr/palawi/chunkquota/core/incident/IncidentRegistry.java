@@ -145,6 +145,12 @@ public final class IncidentRegistry {
         dropClosedPastKeep();
     }
 
+    /** The open incident of a rule in a chunk, or null. */
+    public Incident openIncident(String dimension, long chunk, int rule) {
+        Incident[] byRule = openIn(dimension, chunk);
+        return rule < byRule.length ? byRule[rule] : null;
+    }
+
     /** The incident with this id, or null when it never existed or was dropped. */
     public Incident get(int id) {
         for (Incident incident : incidents) {

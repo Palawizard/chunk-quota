@@ -134,6 +134,9 @@ class CommandLinesTest {
                 "[Chunk Quota] Config reloaded: 1 rule",
                 CommandLines.reloaded(1, 0).text());
         assertEquals(
+                "[Chunk Quota] Config reloaded: 2 rules, 1 incident of removed rules closed",
+                CommandLines.reloaded(2, 1).text());
+        assertEquals(
                 "[Chunk Quota] Config reloaded: 3 rules, 2 incidents of removed rules closed",
                 CommandLines.reloaded(3, 2).text());
         assertEquals(

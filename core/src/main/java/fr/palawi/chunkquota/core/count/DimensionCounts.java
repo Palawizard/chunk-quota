@@ -114,7 +114,8 @@ public final class DimensionCounts<B, E> {
 
     /**
      * A chunk loaded with these block counts, one per rule (entity rules are ignored). The
-     * incidents hear of it first, then get the counts of its block rules.
+     * incidents hear of it first, then get the counts of its block rules. An ignored dimension
+     * only notes the chunk as loaded, and {@code blockCounts} may be null there.
      */
     public void chunkLoaded(long chunk, int[] blockCounts, long tick) {
         loaded.add(chunk);

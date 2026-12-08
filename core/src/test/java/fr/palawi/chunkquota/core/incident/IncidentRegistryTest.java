@@ -254,4 +254,15 @@ class IncidentRegistryTest {
         assertEquals(0, next.openCount());
         assertSame(cows, next.get(cows.id()));
     }
+
+    @Test
+    void findsTheOpenIncidentOfARuleInAChunk() {
+        Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        assertSame(hoppers, registry.openIncident(OVERWORLD, CHUNK, HOPPERS));
+        assertNull(registry.openIncident(OVERWORLD, CHUNK, COWS));
+        assertNull(registry.openIncident(NETHER, CHUNK, HOPPERS));
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 0, 1);
+        tick(1 + CLOSE_AFTER);
+        assertNull(registry.openIncident(OVERWORLD, CHUNK, HOPPERS));
+    }
 }
