@@ -44,6 +44,7 @@ public final class QuotaServer {
     private final Reference2ObjectOpenHashMap<Level, DimensionCounts<BlockState, EntityType<?>>> dimensions =
             new Reference2ObjectOpenHashMap<>();
     private final List<Incident> unplaced = new ArrayList<>();
+    private final StaffAlerts alerts;
     private int recountedChunks;
     private int driftChunks;
 
@@ -62,6 +63,7 @@ public final class QuotaServer {
                 config.ignoredDimensions(),
                 this::opened);
         recount = new RecountSchedule<>(config.recountSeconds() * TICKS_PER_SECOND, config.recountChunksPerTick());
+        alerts = new StaffAlerts(server, config.alertsCooldownSeconds(), config.alertsMaxLinesPerMinute());
     }
 
     /** Reads the config (CFG-02) and starts counting; called before the levels load. */
@@ -195,6 +197,7 @@ public final class QuotaServer {
 
     private void tick() {
         counter.incidents().tick(now(), incident -> LOGGER.info(AlertMessages.consoleClosed(incident)));
+        alerts.tick(now());
         if (recount.tick(this::recountTargets, this::recount)) {
             LOGGER.debug(
                     "[{}] recount pass done: {} chunks, {} with drift", ModInfo.MOD_ID, recountedChunks, driftChunks);
@@ -259,8 +262,27 @@ public final class QuotaServer {
         if (incident.position() == null) {
             unplaced.add(incident);
         } else {
-            LOGGER.info(AlertMessages.consoleOpened(incident));
+            announce(incident);
         }
+    }
+
+    /** Logs a new incident (INC-02) and alerts staff (ALR-01). */
+    private void announce(Incident incident) {
+        LOGGER.info(AlertMessages.consoleOpened(incident));
+        alerts.opened(incident, overInChunk(incident), now());
+    }
+
+    private List<AlertMessages.RuleCount> overInChunk(Incident incident) {
+        DimensionCounts<BlockState, EntityType<?>> dimension = counter.dimension(incident.dimension());
+        List<AlertMessages.RuleCount> over = new ArrayList<>();
+        for (int rule = 0; rule < counter.rules().size(); rule++) {
+            int limit = counter.rules().get(rule).limit();
+            int count = rule == incident.rule() ? incident.count() : dimension.count(incident.chunk(), rule);
+            if (dimension.applies(rule) && count > limit) {
+                over.add(new AlertMessages.RuleCount(counter.rules().get(rule).name(), count, limit));
+            }
+        }
+        return over;
     }
 
     /**
@@ -275,7 +297,7 @@ public final class QuotaServer {
                     counter.rules().get(rule).kind() == RuleKind.BLOCKS
                             ? ChunkScan.firstBlock(dimension, chunk, rule)
                             : firstEntity(level, chunk.getPos().toLong(), rule));
-            LOGGER.info(AlertMessages.consoleOpened(incident));
+            announce(incident);
         }
         unplaced.clear();
     }

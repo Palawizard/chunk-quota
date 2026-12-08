@@ -1,7 +1,15 @@
 package fr.palawi.chunkquota.mc;
 
+import fr.palawi.chunkquota.core.alert.AlertLine;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 
 /** Calls whose signature changes between Minecraft versions; one copy per version. */
@@ -10,6 +18,32 @@ public final class Game {
 
     public static boolean allowed(CommandSourceStack source, int level) {
         return source.hasPermission(level);
+    }
+
+    public static boolean hasOpLevel(ServerPlayer player, int level) {
+        return player.hasPermissions(level);
+    }
+
+    /** A chat line of the core as a component, with its colours, click actions and hovers. */
+    public static Component component(AlertLine line) {
+        MutableComponent out = Component.empty();
+        for (AlertLine.Part part : line.parts()) {
+            Style style =
+                    Style.EMPTY.withColor(ChatFormatting.valueOf(part.color().name()));
+            if (part.click() != null) {
+                ClickEvent.Action action = switch (part.click().action()) {
+                    case RUN_COMMAND -> ClickEvent.Action.RUN_COMMAND;
+                    case COPY_TO_CLIPBOARD -> ClickEvent.Action.COPY_TO_CLIPBOARD;
+                };
+                style = style.withClickEvent(new ClickEvent(action, part.click().value()));
+            }
+            if (part.hover() != null) {
+                style = style.withHoverEvent(
+                        new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(part.hover())));
+            }
+            out.append(Component.literal(part.text()).setStyle(style));
+        }
+        return out;
     }
 
     /** A resource id already checked by the config ({@code namespace:path}). */
