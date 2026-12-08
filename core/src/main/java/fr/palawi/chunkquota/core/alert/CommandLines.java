@@ -146,13 +146,18 @@ public final class CommandLines {
      * @param closed the incidents the new config closed: rule removed or of another kind, or its
      *     dimension no longer counted
      * @param wroteDefaults whether the file was missing, so the defaults were written and apply
+     * @param unknownTargets the targets of the new config that match nothing, named on a second line
      */
-    public static AlertLine reloaded(int rules, int closed, boolean wroteDefaults) {
-        return summary((wroteDefaults ? "Config file missing, defaults written and" : "Config") + " reloaded: "
+    public static List<AlertLine> reloaded(int rules, int closed, boolean wroteDefaults, List<String> unknownTargets) {
+        AlertLine summary = summary((wroteDefaults ? "Config file missing, defaults written and" : "Config")
+                + " reloaded: "
                 + rules + (rules == 1 ? " rule" : " rules")
                 + (closed == 0
                         ? ""
                         : ", " + closed + (closed == 1 ? " incident" : " incidents") + " closed by the new config"));
+        return unknownTargets.isEmpty()
+                ? List.of(summary)
+                : List.of(summary, plain(unknownTargetsText(unknownTargets)));
     }
 
     /** {@code rule target, rule target}: the targets that match nothing, for status and the log. */

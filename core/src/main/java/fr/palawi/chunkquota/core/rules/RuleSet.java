@@ -156,7 +156,6 @@ public final class RuleSet {
         return -1;
     }
 
-    /** A matcher for the rules of one kind, with an empty cache. */
     /**
      * The ids and tags that name nothing the game knows, as {@code rule target}, in config order:
      * a typo or a mod not installed, which the rule then never counts.
@@ -179,6 +178,7 @@ public final class RuleSet {
         return unknown;
     }
 
+    /** A matcher for the rules of one kind, with an empty cache. */
     public <K> RuleMatcher<K> matcher(RuleKind kind, TargetFacts<K> facts) {
         return new RuleMatcher<>(this, kind, facts);
     }

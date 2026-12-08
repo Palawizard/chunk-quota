@@ -252,8 +252,11 @@ public final class QuotaCommands {
         QuotaServer after = QuotaServer.current();
         send(
                 context,
-                List.of(CommandLines.reloaded(
-                        after.counter().rules().size(), after.closedByReload(), after.reloadWroteDefaults())));
+                CommandLines.reloaded(
+                        after.counter().rules().size(),
+                        after.closedByReload(),
+                        after.reloadWroteDefaults(),
+                        after.unknownTargets()));
         return 1;
     }
 

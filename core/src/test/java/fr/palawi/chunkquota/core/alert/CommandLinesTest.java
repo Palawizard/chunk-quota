@@ -172,15 +172,19 @@ class CommandLinesTest {
                 CommandLines.teleported(incident).text());
         assertEquals("[Chunk Quota] Alerts off", CommandLines.alerts(false).text());
         assertEquals(
-                "[Chunk Quota] Config reloaded: 1 rule",
-                CommandLines.reloaded(1, 0, false).text());
+                List.of("[Chunk Quota] Config reloaded: 1 rule"), texts(CommandLines.reloaded(1, 0, false, List.of())));
         assertEquals(
-                "[Chunk Quota] Config reloaded: 2 rules, 1 incident closed by the new config",
-                CommandLines.reloaded(2, 1, false).text());
+                List.of("[Chunk Quota] Config reloaded: 2 rules, 1 incident closed by the new config"),
+                texts(CommandLines.reloaded(2, 1, false, List.of())));
         assertEquals(
-                "[Chunk Quota] Config file missing, defaults written and reloaded: 3 rules, 2 incidents closed by"
-                        + " the new config",
-                CommandLines.reloaded(3, 2, true).text());
+                List.of("[Chunk Quota] Config file missing, defaults written and reloaded: 3 rules, 2 incidents"
+                        + " closed by the new config"),
+                texts(CommandLines.reloaded(3, 2, true, List.of())));
+        assertEquals(
+                List.of(
+                        "[Chunk Quota] Config reloaded: 2 rules",
+                        "1 target matches nothing: hoppers minecraft:hoppers"),
+                texts(CommandLines.reloaded(2, 0, false, List.of("hoppers minecraft:hoppers"))));
         assertEquals(
                 "Incident #1 is in minecraft:overworld, which is not loaded",
                 CommandLines.dimensionNotLoaded(incident).text());

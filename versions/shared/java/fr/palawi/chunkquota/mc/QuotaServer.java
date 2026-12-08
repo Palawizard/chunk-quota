@@ -49,7 +49,7 @@ public final class QuotaServer {
             new Reference2ObjectOpenHashMap<>();
     private final UnplacedIncidents unplaced;
     private final StaffAlerts alerts;
-    private final List<String> unknownTargets;
+    private List<String> unknownTargets;
     private final boolean reloadWroteDefaults;
     private long ticks;
     private String reloadError;
@@ -70,10 +70,7 @@ public final class QuotaServer {
         this.configError = configError;
         this.reloadWroteDefaults = wroteDefaults;
         RuleSet rules = config.rules();
-        unknownTargets = rules.unknownTargets(BlockStateFacts.INSTANCE, EntityTypeFacts.INSTANCE);
-        if (!unknownTargets.isEmpty()) {
-            LOGGER.warn("[{}] {}", ModInfo.MOD_ID, CommandLines.unknownTargetsText(unknownTargets));
-        }
+        unknownTargets = unknownTargets(rules);
         int closeAfterTicks = config.incidentsCloseAfterSeconds() * TICKS_PER_SECOND;
         var blockMatcher = rules.matcher(RuleKind.BLOCKS, BlockStateFacts.INSTANCE);
         var entityMatcher = rules.matcher(RuleKind.ENTITIES, EntityTypeFacts.INSTANCE);
@@ -236,7 +233,17 @@ public final class QuotaServer {
         QuotaServer state = onServerThread();
         if (state != null) {
             state.counter.tagsChanged();
+            state.unknownTargets = unknownTargets(state.counter.rules());
         }
+    }
+
+    /** The targets that match nothing, logged as a warning: the config may hold a typo. */
+    private static List<String> unknownTargets(RuleSet rules) {
+        List<String> unknown = rules.unknownTargets(BlockStateFacts.INSTANCE, EntityTypeFacts.INSTANCE);
+        if (!unknown.isEmpty()) {
+            LOGGER.warn("[{}] {}", ModInfo.MOD_ID, CommandLines.unknownTargetsText(unknown));
+        }
+        return unknown;
     }
 
     public static void chunkLoaded(LevelChunk chunk) {
