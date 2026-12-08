@@ -1,0 +1,150 @@
+package fr.palawi.chunkquota.core.alert;
+
+import fr.palawi.chunkquota.core.ModInfo;
+import fr.palawi.chunkquota.core.alert.AlertLine.Click;
+import fr.palawi.chunkquota.core.alert.AlertLine.ClickAction;
+import fr.palawi.chunkquota.core.alert.AlertLine.Color;
+import fr.palawi.chunkquota.core.alert.AlertLine.Part;
+import fr.palawi.chunkquota.core.count.ChunkKeys;
+import fr.palawi.chunkquota.core.incident.Incident;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The output of {@code /chunkquota} subcommands (CMD-01, CMD-02): a summary line, then at most 10
+ * lines, with ids, coordinates and buttons as in alerts.
+ */
+public final class CommandLines {
+    public static final int PAGE_SIZE = 10;
+    private static final String PREFIX = "[" + ModInfo.MOD_NAME + "] ";
+    private static final String COMMAND = "/" + ModInfo.MOD_ID;
+
+    private CommandLines() {}
+
+    /** One line of {@code top}: a chunk, its rule over the others, and its teleport command. */
+    public record TopLine(String dimension, long chunk, String rule, int count, int limit, String teleport) {}
+
+    /**
+     * {@code status}.
+     *
+     * @param configError the error of the config file, or null when it was read
+     */
+    public static List<AlertLine> status(
+            String version, String configError, int rules, int loadedChunks, int open, int kept) {
+        String config = configError == null ? "config ok" : "config error, defaults in use: " + configError;
+        return List.of(
+                summary(ModInfo.versionLine(version) + ", " + config),
+                plain(rules + (rules == 1 ? " rule, " : " rules, ") + loadedChunks + " loaded chunks counted"),
+                new AlertLine(List.of(new Part(
+                        open + " open, " + kept + " kept incidents, see " + COMMAND + " list",
+                        Color.WHITE,
+                        new Click(ClickAction.RUN_COMMAND, COMMAND + " list"),
+                        null))));
+    }
+
+    /** {@code list [page]}: the incidents newest first, 10 a page; pages start at 1. */
+    public static List<AlertLine> list(List<Incident> newestFirst, int page) {
+        if (newestFirst.isEmpty()) {
+            return List.of(summary("No incident"));
+        }
+        int pages = (newestFirst.size() + PAGE_SIZE - 1) / PAGE_SIZE;
+        if (page < 1 || page > pages) {
+            return List.of(summary("No page " + page + ", pages 1 to " + pages));
+        }
+        int open = 0;
+        for (Incident incident : newestFirst) {
+            open += incident.open() ? 1 : 0;
+        }
+        List<AlertLine> lines = new ArrayList<>();
+        lines.add(summary(
+                "Incidents, page " + page + "/" + pages + " (" + newestFirst.size() + " kept, " + open + " open)"));
+        int from = (page - 1) * PAGE_SIZE;
+        for (Incident incident : newestFirst.subList(from, Math.min(newestFirst.size(), from + PAGE_SIZE))) {
+            lines.add(incidentLine(incident));
+        }
+        return lines;
+    }
+
+    /** {@code here}: the rules that apply in the chunk, highest ratio first, at most 10. */
+    public static List<AlertLine> here(String dimension, long chunk, List<AlertMessages.RuleCount> counts) {
+        List<AlertMessages.RuleCount> sorted = new ArrayList<>(counts);
+        sorted.sort((a, b) -> Long.compare((long) b.count() * a.limit(), (long) a.count() * b.limit()));
+        List<AlertLine> lines = new ArrayList<>();
+        lines.add(summary("Chunk " + ChunkKeys.x(chunk) + " " + ChunkKeys.z(chunk) + " in " + dimension
+                + (counts.isEmpty() ? ": no rule applies here" : "")));
+        for (AlertMessages.RuleCount count : sorted.subList(0, Math.min(PAGE_SIZE, sorted.size()))) {
+            Color color = count.count() > count.limit() ? Color.GOLD : Color.WHITE;
+            lines.add(new AlertLine(
+                    List.of(Part.plain(count.rule() + " " + count.count() + "/" + count.limit(), color))));
+        }
+        return lines;
+    }
+
+    /** {@code top [rule]}; {@code rule} is null for every rule. */
+    public static List<AlertLine> top(String rule, List<TopLine> top) {
+        String title = rule == null ? "every rule" : rule;
+        if (top.isEmpty()) {
+            return List.of(summary("Top chunks for " + title + ": nothing counted"));
+        }
+        List<AlertLine> lines = new ArrayList<>();
+        lines.add(summary("Top chunks for " + title));
+        for (TopLine line : top) {
+            lines.add(new AlertLine(List.of(
+                    Part.plain(
+                            line.dimension() + " chunk " + ChunkKeys.x(line.chunk()) + " " + ChunkKeys.z(line.chunk())
+                                    + ": " + line.rule() + " " + line.count() + "/" + line.limit() + " ",
+                            Color.WHITE),
+                    new Part(
+                            "[Teleport]",
+                            Color.AQUA,
+                            new Click(ClickAction.RUN_COMMAND, line.teleport()),
+                            "Teleport to this chunk"))));
+        }
+        return lines;
+    }
+
+    /** {@code tp} or {@code show} with an id that never existed or was dropped. */
+    public static AlertLine noIncident(int id) {
+        return plain("No incident #" + id);
+    }
+
+    public static AlertLine teleported(Incident incident) {
+        return plain("Teleported to incident #" + incident.id() + " at " + incident.dimension() + " "
+                + AlertMessages.where(incident));
+    }
+
+    public static AlertLine alerts(boolean on) {
+        return summary(on ? "Alerts on" : "Alerts off");
+    }
+
+    public static AlertLine reloaded(int rules, int closed) {
+        return summary("Config reloaded: " + rules + (rules == 1 ? " rule" : " rules")
+                + (closed == 0 ? "" : ", " + closed + " incidents of removed rules closed"));
+    }
+
+    public static AlertLine reloadFailed(String error) {
+        return summary("Config error, previous config kept: " + error);
+    }
+
+    public static AlertLine unknownRule(String rule) {
+        return plain("No rule named " + rule);
+    }
+
+    private static AlertLine incidentLine(Incident incident) {
+        String where = AlertMessages.where(incident);
+        Click copy = incident.position() == null ? null : new Click(ClickAction.COPY_TO_CLIPBOARD, where);
+        return new AlertLine(List.of(
+                Part.plain(AlertMessages.summary(incident) + " at " + incident.dimension() + " ", Color.WHITE),
+                new Part(where, Color.WHITE, copy, null),
+                Part.plain(incident.open() ? ", open " : ", closed ", Color.WHITE),
+                AlertMessages.button("[Teleport]", "tp", incident, "Teleport to incident #" + incident.id())));
+    }
+
+    private static AlertLine summary(String text) {
+        return new AlertLine(List.of(Part.plain(PREFIX, Color.GOLD), Part.plain(text, Color.WHITE)));
+    }
+
+    private static AlertLine plain(String text) {
+        return new AlertLine(List.of(Part.plain(text, Color.WHITE)));
+    }
+}
