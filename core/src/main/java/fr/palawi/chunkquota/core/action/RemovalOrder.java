@@ -8,9 +8,10 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * Which blocks or entities of a chunk over a rule's limit are removed (REM-01, REM-02). The order
- * is fixed, so passes agree with each other and the result does not depend on load order: the
- * targets are sorted, the first {@code limit} stay and the rest go, at most {@code max} of them.
+ * Which blocks or entities of a chunk over a rule's limit are removed (REM-01, REM-02). The
+ * targets are sorted in a fixed removal order, so passes agree with each other and the result
+ * does not depend on load order, and the excess over the limit is taken from the front, at most
+ * {@code max} of them.
  */
 public final class RemovalOrder {
     /** Highest y first, then x, then z. */
@@ -22,7 +23,7 @@ public final class RemovalOrder {
     private RemovalOrder() {}
 
     /**
-     * The entities to remove, in removal order: those after the first {@code limit} by UUID.
+     * The entities to remove, by UUID.
      *
      * @param counted the counted entities of the rule in the chunk (exempt ones left out)
      */
@@ -30,7 +31,7 @@ public final class RemovalOrder {
         return excess(counted, Comparator.comparing(uuid), limit, max);
     }
 
-    /** The block positions to remove, in removal order. */
+    /** The block positions to remove, from the top. */
     public static List<Position> blocks(List<Position> counted, int limit, int max) {
         return excess(counted, BLOCKS, limit, max);
     }
@@ -41,6 +42,6 @@ public final class RemovalOrder {
         }
         List<T> sorted = new ArrayList<>(counted);
         sorted.sort(order);
-        return List.copyOf(sorted.subList(limit, Math.min(sorted.size(), limit + max)));
+        return List.copyOf(sorted.subList(0, Math.min(sorted.size() - limit, max)));
     }
 }

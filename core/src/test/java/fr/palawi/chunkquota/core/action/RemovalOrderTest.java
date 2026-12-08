@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 class RemovalOrderTest {
     @Test
-    void removesTheEntitiesAfterTheLimitByUuid() {
+    void removesTheExcessEntitiesByUuid() {
         List<UUID> cows = new ArrayList<>();
         Random random = new Random(42);
         for (int i = 0; i < 40; i++) {
@@ -22,7 +22,7 @@ class RemovalOrderTest {
         List<UUID> sorted = new ArrayList<>(cows);
         Collections.sort(sorted);
         List<UUID> removed = RemovalOrder.entities(cows, Function.identity(), 30, 50);
-        assertEquals(sorted.subList(30, 40), removed);
+        assertEquals(sorted.subList(0, 10), removed);
         Collections.shuffle(cows, random);
         assertEquals(removed, RemovalOrder.entities(cows, Function.identity(), 30, 50));
     }
@@ -35,8 +35,8 @@ class RemovalOrderTest {
         }
         List<UUID> removed = RemovalOrder.entities(cows, Function.identity(), 30, 50);
         assertEquals(50, removed.size());
-        assertEquals(new UUID(0, 30), removed.get(0));
-        assertEquals(new UUID(0, 79), removed.get(49));
+        assertEquals(new UUID(0, 0), removed.get(0));
+        assertEquals(new UUID(0, 49), removed.get(49));
     }
 
     @Test
@@ -61,23 +61,31 @@ class RemovalOrderTest {
         List<Position> removed = RemovalOrder.blocks(hoppers, 32, 16);
         assertEquals(
                 List.of(
-                        new Position(0, 61, 0),
-                        new Position(0, 61, 1),
-                        new Position(1, 61, 0),
-                        new Position(1, 61, 1),
-                        new Position(0, 60, 0),
-                        new Position(0, 60, 1),
-                        new Position(1, 60, 0),
-                        new Position(1, 60, 1)),
+                        new Position(0, 69, 0),
+                        new Position(0, 69, 1),
+                        new Position(1, 69, 0),
+                        new Position(1, 69, 1),
+                        new Position(0, 68, 0),
+                        new Position(0, 68, 1),
+                        new Position(1, 68, 0),
+                        new Position(1, 68, 1)),
                 removed);
     }
 
     @Test
     void ordersBlocksByHeightThenXThenZ() {
         List<Position> blocks = List.of(
-                new Position(5, 64, 0), new Position(-3, 64, 9), new Position(-3, 64, 2), new Position(0, 70, 0));
+                new Position(5, 64, 0),
+                new Position(-3, 64, 9),
+                new Position(-3, 64, 2),
+                new Position(0, 70, 0),
+                new Position(9, 10, 9));
         assertEquals(
-                List.of(new Position(-3, 64, 2), new Position(-3, 64, 9), new Position(5, 64, 0)),
+                List.of(
+                        new Position(0, 70, 0),
+                        new Position(-3, 64, 2),
+                        new Position(-3, 64, 9),
+                        new Position(5, 64, 0)),
                 RemovalOrder.blocks(blocks, 1, 16));
     }
 }
