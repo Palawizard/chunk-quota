@@ -68,10 +68,44 @@ final class ChunkScan {
     }
 
     /** Every entity whose entity section lies in the chunk, as the entity counts place them. */
-    static void forEachEntity(ServerLevel level, long chunk, Consumer<Entity> action) {
+    private static void forEachEntity(ServerLevel level, long chunk, Consumer<Entity> action) {
         sectionStorage(level)
                 .getExistingSectionsInChunk(chunk)
                 .forEach(section -> section.getEntities().forEach(action));
+    }
+
+    /**
+     * Counts the entities of a chunk per rule, exemptions left out, and marks each counted one with
+     * {@code state}, so its moves and removals are followed; an entity left out loses its mark.
+     */
+    static int[] countEntities(
+            QuotaServer state, DimensionCounts<BlockState, EntityType<?>> dimension, ServerLevel level, long chunk) {
+        int[] counts = new int[state.counter().rules().size()];
+        forEachEntity(level, chunk, entity -> {
+            int[] rules = dimension.entityRules(entity.getType());
+            if (rules.length == 0 || exemption(entity).exempt()) {
+                ((CountedEntity) entity).chunkquota$count(null);
+                return;
+            }
+            ((CountedEntity) entity).chunkquota$count(new EntityCount(state, dimension, rules, chunk));
+            for (int rule : rules) {
+                counts[rule]++;
+            }
+        });
+        return counts;
+    }
+
+    /** The first entity of the chunk that {@code state} counts for the rule, or null. */
+    static Position firstEntity(QuotaServer state, ServerLevel level, long chunk, int rule) {
+        Position[] found = new Position[1];
+        forEachEntity(level, chunk, entity -> {
+            EntityCount count = ((CountedEntity) entity).chunkquota$count();
+            if (found[0] == null && count != null && count.state() == state && contains(count.rules(), rule)) {
+                BlockPos pos = entity.blockPosition();
+                found[0] = new Position(pos.getX(), pos.getY(), pos.getZ());
+            }
+        });
+        return found[0];
     }
 
     /** The chunks that hold entities, loaded or waiting for their chunk; a copy. */

@@ -10,7 +10,6 @@ import fr.palawi.chunkquota.core.count.DimensionCounts;
 import fr.palawi.chunkquota.core.count.RecountSchedule;
 import fr.palawi.chunkquota.core.incident.Incident;
 import fr.palawi.chunkquota.core.incident.IncidentRegistry;
-import fr.palawi.chunkquota.core.incident.Position;
 import fr.palawi.chunkquota.core.incident.UnplacedIncidents;
 import fr.palawi.chunkquota.core.rules.RuleKind;
 import fr.palawi.chunkquota.core.rules.RuleSet;
@@ -174,7 +173,7 @@ public final class QuotaServer {
             LongIterator chunks = ChunkScan.entityChunks(level).iterator();
             while (chunks.hasNext()) {
                 long chunk = chunks.nextLong();
-                dimension.entitiesCounted(chunk, recountEntities(dimension, level, chunk), ticks);
+                dimension.entitiesCounted(chunk, ChunkScan.countEntities(this, dimension, level, chunk), ticks);
             }
         }
     }
@@ -379,8 +378,9 @@ public final class QuotaServer {
         if (chunk == null) {
             return;
         }
-        int[] entityCounts =
-                target.level().areEntitiesLoaded(key) ? recountEntities(dimension, target.level(), key) : null;
+        int[] entityCounts = target.level().areEntitiesLoaded(key)
+                ? ChunkScan.countEntities(this, dimension, target.level(), key)
+                : null;
         recountedChunks++;
         if (dimension.recounted(key, ChunkScan.blockCounts(dimension, chunk), entityCounts, now())) {
             driftChunks++;
@@ -392,22 +392,6 @@ public final class QuotaServer {
                     dimension.id());
         }
         placeOpened(dimension, target.level(), chunk);
-    }
-
-    private int[] recountEntities(DimensionCounts<BlockState, EntityType<?>> dimension, ServerLevel level, long chunk) {
-        int[] counts = new int[counter.rules().size()];
-        ChunkScan.forEachEntity(level, chunk, entity -> {
-            int[] rules = dimension.entityRules(entity.getType());
-            if (rules.length == 0 || ChunkScan.exemption(entity).exempt()) {
-                ((CountedEntity) entity).chunkquota$count(null);
-                return;
-            }
-            ((CountedEntity) entity).chunkquota$count(new EntityCount(this, dimension, rules, chunk));
-            for (int rule : rules) {
-                counts[rule]++;
-            }
-        });
-        return counts;
     }
 
     private void logClosed(Incident incident) {
@@ -483,7 +467,7 @@ public final class QuotaServer {
         incident.position(
                 counter.rules().get(rule).kind() == RuleKind.BLOCKS
                         ? ChunkScan.firstBlock(dimension, chunk, rule)
-                        : firstEntity(level, chunk.getPos().toLong(), rule));
+                        : ChunkScan.firstEntity(this, level, chunk.getPos().toLong(), rule));
         announce(incident);
     }
 
@@ -494,17 +478,5 @@ public final class QuotaServer {
             }
         }
         return null;
-    }
-
-    private Position firstEntity(ServerLevel level, long chunk, int rule) {
-        Position[] found = new Position[1];
-        ChunkScan.forEachEntity(level, chunk, entity -> {
-            EntityCount count = ((CountedEntity) entity).chunkquota$count();
-            if (found[0] == null && count != null && count.state() == this && ChunkScan.contains(count.rules(), rule)) {
-                BlockPos pos = entity.blockPosition();
-                found[0] = new Position(pos.getX(), pos.getY(), pos.getZ());
-            }
-        });
-        return found[0];
     }
 }
