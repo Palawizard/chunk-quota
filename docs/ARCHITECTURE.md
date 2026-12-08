@@ -21,20 +21,20 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 
 | Package | Where | Holds |
 |---|---|---|
-| `fr.palawi.chunkquota.core` | `core/` | logic with no Minecraft class: today the mod identity and its log and command lines |
+| `fr.palawi.chunkquota.core` | `core/` | logic with no Minecraft class: the mod identity and its log and command lines, the permission nodes |
 | `fr.palawi.chunkquota.core.config` | `core/` | the config file and its small JSON reader and writer, copied from the maintainer's mod Chunk Pruner |
 | `fr.palawi.chunkquota.core.rules` | `core/` | rules read from the config, their matching and its cache, the exemption model |
 | `fr.palawi.chunkquota.core.count` | `core/` | chunk keys, tallies per chunk and rule, the counts of each dimension and the incidents they feed, palette count aggregation, recount schedule |
 | `fr.palawi.chunkquota.core.incident` | `core/` | incidents and their registry |
 | `fr.palawi.chunkquota.core.alert` | `core/` | the alert line model, its texts, and the cooldown and server-wide cap |
 | `fr.palawi.chunkquota.core.action` | `core/` | the removal order and the action caps |
-| `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the server run's state and its counting (`QuotaServer`, `ChunkScan`), the target facts of blocks and entity types, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
+| `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the server run's state and its counting (`QuotaServer`, `ChunkScan`), staff alerts (`StaffAlerts`), the permission check given by the loader, the target facts of blocks and entity types, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
 | `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins and accessor mixins, listed in `chunkquota.mixins.json` |
-| `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint |
+| `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint and its permission check |
 
 ## Startup and command
 
-The loader builds the entrypoint (`ChunkQuotaNeoForge`), which passes the mod version and the loader's config folder to `ChunkQuotaMod` and logs `[chunkquota] loaded on <loader>, band <band>`. `CommandsMixin` injects at the end of the `Commands` constructor and registers `/chunkquota` on the dispatcher, the same way on every loader.
+The loader builds the entrypoint (`ChunkQuotaNeoForge`), which passes the mod version, the loader's config folder and its permission check to `ChunkQuotaMod` and logs `[chunkquota] loaded on <loader>, band <band>`. `CommandsMixin` injects at the end of the `Commands` constructor and registers `/chunkquota` on the dispatcher, the same way on every loader.
 
 `MinecraftServerMixin` makes the server run's state, `QuotaServer`, at the head of `MinecraftServer.loadLevel`, before any level loads a chunk: it reads the config with `Config.startup` (an error, a write failure of the defaults included, is logged and the defaults are used), builds the matchers, the incident registry and the recount schedule, ticks them at the head of `tickServer`, and drops them at the end of `stopServer`. `ReloadableServerResourcesMixin` clears the matcher caches after `updateRegistryTags`, which a datapack reload runs. The hooks call `QuotaServer` only on the server thread; a change made from another thread is fixed by the next recount.
 
@@ -80,7 +80,13 @@ The recount (`RecountSchedule`) goes over the loaded chunks of every level: bloc
 
 `IncidentRegistry` keeps the incidents of the server run. The band gives it each new count of a rule in a chunk (on change, at chunk load for every rule, at recount); the first count over the limit opens an incident, which the band completes with its main position. The open incidents are found by dimension, then by chunk key in a fastutil map, then by rule index, so a count at or under the limit with no open incident costs two lookups. An incident's close countdown starts when its count is at or under the limit, stops when it goes over again or when its chunk unloads, and closes the incident after `incidents.closeAfterSeconds`. From the unload until the band reports the chunk loaded again, the counts of its open incidents are ignored, so the entities leaving with the unload cannot close them. Past `incidents.keep` incidents, the oldest closed ones are dropped; an open incident is never dropped, since it still has to close and log its close.
 
-`AlertMessages` builds the staff line as an `AlertLine` (parts with a colour, a click action and a hover text) that the band turns into a `Component`, and the console lines. `AlertGate` decides which lines reach staff chat: the cooldown per dimension, chunk and rule (an action line passes it), then the cap per 1200 ticks, whose overflow becomes one folded line when the window has room.
+`AlertMessages` builds the staff line as an `AlertLine` (parts with a colour, a click action and a hover text) that the band turns into a `Component` (`Game.component`, since the click and hover classes change between Minecraft versions), and the console lines. `AlertGate` decides which lines reach staff chat: the cooldown per dimension, chunk and rule (an action line passes it), then the cap per 1200 ticks, whose overflow becomes one folded line when the window has room.
+
+In the band, `QuotaServer` logs each incident when it opens and closes, then hands a new incident to `StaffAlerts` with every rule over its limit in the chunk, for the hover. `StaffAlerts` asks the gate and sends the line to the online players who hold `chunkquota.alerts` and have not turned alerts off; each tick it sends the folded line when the gate gives one.
+
+## Permissions
+
+`Permission` (core) lists the nodes of `PERM-01` with the op level each falls back to: 2, and 3 for `command.reload`. The loader gives a `PermissionCheck` to `ChunkQuotaMod`. On NeoForge, `NeoForgePermissions` makes one boolean `PermissionNode` per node, adds them on `PermissionGatherEvent.Nodes`, whose default resolver is the op level, and asks `PermissionAPI.getPermission`, so a permission mod such as LuckPerms decides. `PermissionCheck.OP_LEVELS` is the check for a loader with no permission API.
 
 ## Removal
 
@@ -94,7 +100,7 @@ The recount (`RecountSchedule`) goes over the loaded chunks of every level: bloc
 
 The SPEC requirements map to these parts, added as they are implemented:
 
-- Bands: staff alerts and commands; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
+- Bands: commands; the refuse and remove actions; markers sent as packets.
 
 ## Performance and measurements
 
