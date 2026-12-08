@@ -309,6 +309,21 @@ class IncidentRegistryTest {
     }
 
     @Test
+    void aReloadThatRaisesTheLimitOfAnUnloadedChunkStartsNoCountdown() throws JsonException {
+        Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        registry.unloaded(OVERWORLD, CHUNK);
+        IncidentRegistry raised = registry.reloaded(rulesWithHopperLimit(40), List.of(), 200, 10, 100, closed::add);
+        raised.tick(100 + 10 * CLOSE_AFTER, closed::add);
+        assertTrue(hoppers.open(), "the chunk is unloaded, so its count is not known");
+        raised.loaded(OVERWORLD, CHUNK);
+        raised.update(OVERWORLD, CHUNK, HOPPERS, 33, 20_000);
+        raised.tick(20_009, closed::add);
+        assertTrue(hoppers.open());
+        raised.tick(20_010, closed::add);
+        assertFalse(hoppers.open(), "33 is under the new limit of 40 once the chunk is back");
+    }
+
+    @Test
     void findsTheOpenIncidentOfARuleInAChunk() {
         Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
         assertSame(hoppers, registry.openIncident(OVERWORLD, CHUNK, HOPPERS));

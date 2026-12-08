@@ -7,6 +7,7 @@ import fr.palawi.chunkquota.core.incident.Position;
 import fr.palawi.chunkquota.core.rules.Exemption;
 import fr.palawi.chunkquota.mixin.PersistentEntitySectionManagerAccessor;
 import fr.palawi.chunkquota.mixin.ServerLevelAccessor;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -14,7 +15,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
-import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -22,6 +22,7 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.entity.EntitySectionStorage;
 
 /** Reads the blocks and entities of a loaded chunk: palette counts, entity sections, positions. */
 final class ChunkScan {
@@ -68,10 +69,19 @@ final class ChunkScan {
 
     /** Every entity whose entity section lies in the chunk, as the entity counts place them. */
     static void forEachEntity(ServerLevel level, long chunk, Consumer<Entity> action) {
-        ((PersistentEntitySectionManagerAccessor) ((ServerLevelAccessor) level).chunkquota$entityManager())
-                .chunkquota$sectionStorage()
+        sectionStorage(level)
                 .getExistingSectionsInChunk(chunk)
                 .forEach(section -> section.getEntities().forEach(action));
+    }
+
+    /** The chunks that hold entities, loaded or waiting for their chunk; a copy. */
+    static LongSet entityChunks(ServerLevel level) {
+        return sectionStorage(level).getAllChunksWithExistingSections();
+    }
+
+    private static EntitySectionStorage<Entity> sectionStorage(ServerLevel level) {
+        return ((PersistentEntitySectionManagerAccessor) ((ServerLevelAccessor) level).chunkquota$entityManager())
+                .chunkquota$sectionStorage();
     }
 
     /** Why the entity is never counted (RULE-02), or {@link Exemption#NONE}. */
@@ -83,7 +93,7 @@ final class ChunkScan {
                         || entity instanceof Projectile,
                 entity.hasCustomName(),
                 entity instanceof OwnableEntity owned && owned.getOwnerUUID() != null,
-                entity instanceof Leashable leashable && leashable.isLeashed(),
+                Game.leashed(entity),
                 entity.hasPassenger(passenger -> passenger instanceof Player));
     }
 

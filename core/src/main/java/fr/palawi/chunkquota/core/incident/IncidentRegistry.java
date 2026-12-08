@@ -37,8 +37,8 @@ public final class IncidentRegistry {
 
     /**
      * Takes a new count of a rule in a chunk. The band calls it when a count changes, when the
-     * chunk loads (for every rule, so an incident whose targets are gone can close) and at each
-     * recount. Between {@link #unloaded} and {@link #loaded}, the counts of an open incident's chunk
+     * chunk loads (for its block rules, so an incident whose blocks are gone can close) and at
+     * each recount. Between {@link #unloaded} and {@link #loaded}, the counts of an open incident's chunk
      * are ignored: the removals of an unload would otherwise start its countdown.
      *
      * @return the incident this count opened, or null; the band sets its position

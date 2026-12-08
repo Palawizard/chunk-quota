@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import fr.palawi.chunkquota.core.config.Json;
 import fr.palawi.chunkquota.core.config.JsonException;
@@ -18,7 +19,9 @@ import fr.palawi.chunkquota.core.rules.GameFacts;
 import fr.palawi.chunkquota.core.rules.RuleKind;
 import fr.palawi.chunkquota.core.rules.RuleSet;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class DimensionCountsTest {
@@ -249,7 +252,8 @@ class DimensionCountsTest {
     }
 
     @Test
-    void aReloadKeepsTheLoadedChunksAndTheCountsOfTheRulesKept() throws JsonException {
+    void aReloadKeepsTheLoadedChunksAndTheBlockCountsOfTheRulesKeptAndTheEntitiesAreCountedAgain()
+            throws JsonException {
         overworld.chunkLoaded(CHUNK, counts(2, 0, 2, 0), 0);
         overworld.entityAdded(CHUNK, cow(), 0, 70, 0, 0);
         RuleSet next = RuleSet.read(Json.parse("""
@@ -258,17 +262,76 @@ class DimensionCountsTest {
                           {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 9}
                         ]
                         """), "rules");
+        List<Incident> openedAfter = new ArrayList<>();
         ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = counter.reloaded(
                 next,
                 next.matcher(RuleKind.BLOCKS, facts),
                 next.matcher(RuleKind.ENTITIES, facts),
                 incidents.reloaded(next, List.of(), 200, CLOSE_AFTER, 1, incident -> {}),
                 List.of(),
-                opened::add);
+                openedAfter::add);
         DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension(OVERWORLD);
         assertTrue(after.loaded(CHUNK));
-        assertEquals(1, after.count(CHUNK, 0));
+        assertEquals(0, after.count(CHUNK, 0), "the band counts the entities again");
         assertEquals(2, after.count(CHUNK, 1));
+        after.entitiesCounted(CHUNK, new int[] {6, 99}, 2);
+        assertEquals(6, after.count(CHUNK, 0));
+        assertEquals(2, after.count(CHUNK, 1), "an entity count does not touch the block rules");
+        assertEquals(1, openedAfter.size());
+    }
+
+    @Test
+    void aReloadDropsTheCountsOfARuleThatNoLongerAppliesInTheDimension() throws JsonException {
+        overworld.chunkLoaded(CHUNK, counts(2, 0, 2, 0), 0);
+        RuleSet nether = RuleSet.read(Json.parse("""
+                        [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 9,
+                          "dimensions": ["minecraft:the_nether"]}]
+                        """), "rules");
+        ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = counter.reloaded(
+                nether,
+                nether.matcher(RuleKind.BLOCKS, facts),
+                nether.matcher(RuleKind.ENTITIES, facts),
+                incidents.reloaded(nether, List.of(), 200, CLOSE_AFTER, 1, incident -> {}),
+                List.of(),
+                opened::add);
+        DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension(OVERWORLD);
+        assertFalse(after.applies(0));
+        assertEquals(0, after.count(CHUNK, 0));
+        after.forEachCount(0, (chunk, count) -> fail("no count kept for a rule that does not apply"));
+    }
+
+    @Test
+    void forEachCountGivesTheBlockOrEntityCountsOfTheRule() {
+        overworld.chunkLoaded(CHUNK, counts(2, 0, 2, 0), 0);
+        overworld.chunkLoaded(NEXT_CHUNK, counts(0, 0, 0, 0), 0);
+        overworld.entityAdded(NEXT_CHUNK, cow(), 0, 70, 0, 0);
+        Map<Long, Integer> cowCounts = new HashMap<>();
+        overworld.forEachCount(cows, cowCounts::put);
+        assertEquals(Map.of(NEXT_CHUNK, 1), cowCounts);
+        Map<Long, Integer> hopperCounts = new HashMap<>();
+        overworld.forEachCount(hoppers, hopperCounts::put);
+        assertEquals(Map.of(CHUNK, 2), hopperCounts);
+    }
+
+    @Test
+    void entitiesAddedBeforeTheirChunkLoadsKeepTheirCount() {
+        overworld.entityAdded(CHUNK, cow(), 0, 70, 0, 0);
+        overworld.entityAdded(CHUNK, cow(), 0, 70, 0, 0);
+        overworld.entityAdded(CHUNK, cow(), 0, 70, 0, 0);
+        overworld.chunkLoaded(CHUNK, counts(0, 0, 0, 0), 1);
+        assertEquals(3, overworld.count(CHUNK, cows));
+    }
+
+    @Test
+    void aTagChangeAsksTheFactsAgain() {
+        GameFacts.Type hopperState = state("minecraft:hopper[enabled=true,facing=down]");
+        overworld.blockRules(hopperState);
+        int asked = facts.asked.getOrDefault(hopperState, 0);
+        overworld.blockRules(hopperState);
+        assertEquals(asked, facts.asked.getOrDefault(hopperState, 0), "the matcher keeps its answer");
+        counter.tagsChanged();
+        overworld.blockRules(hopperState);
+        assertTrue(facts.asked.get(hopperState) > asked);
     }
 
     @Test

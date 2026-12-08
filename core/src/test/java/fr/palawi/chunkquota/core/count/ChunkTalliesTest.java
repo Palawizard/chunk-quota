@@ -102,11 +102,11 @@ class ChunkTalliesTest {
 
     @Test
     void remappedMovesTheKeptCountsAndDropsTheOthers() {
-        tallies.add(HOME, new int[] {0, 1, 2}, 4);
+        tallies.set(HOME, new int[] {3, 5, 7});
         tallies.add(EAST, new int[] {1}, 2);
         ChunkTallies next = tallies.remapped(new int[] {1, -1, 0}, 2);
-        assertEquals(4, next.count(HOME, 0));
-        assertEquals(4, next.count(HOME, 1));
+        assertEquals(7, next.count(HOME, 0));
+        assertEquals(3, next.count(HOME, 1));
         assertFalse(next.chunks().contains(EAST));
         assertThrows(IllegalArgumentException.class, () -> tallies.remapped(new int[] {0}, 2));
     }

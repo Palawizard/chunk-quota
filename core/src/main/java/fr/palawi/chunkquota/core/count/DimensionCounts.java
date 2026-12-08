@@ -45,8 +45,10 @@ public final class DimensionCounts<B, E> {
     }
 
     /**
-     * The counts after a config reload: the loaded chunks of {@code previous}, and its counts of
-     * the rules kept, moved to their new index ({@code newIndexOfOld}, -1 for a rule dropped).
+     * The counts after a config reload: the loaded chunks of {@code previous}, and its block counts
+     * of the rules kept that still apply here, moved to their new index ({@code newIndexOfOld}, -1
+     * for a rule dropped). Entity counts start empty: the band counts every loaded entity again
+     * with the new rules ({@link #entitiesCounted}).
      */
     DimensionCounts(
             ChunkCounter<B, E> counter,
@@ -77,8 +79,13 @@ public final class DimensionCounts<B, E> {
             blocks = new ChunkTallies(rules.size());
             entities = new ChunkTallies(rules.size());
         } else {
-            blocks = previous.blocks.remapped(newIndexOfOld, rules.size());
-            entities = previous.entities.remapped(newIndexOfOld, rules.size());
+            int[] keptHere = new int[newIndexOfOld.length];
+            for (int old = 0; old < keptHere.length; old++) {
+                int index = newIndexOfOld[old];
+                keptHere[old] = index >= 0 && applies[index] ? index : -1;
+            }
+            blocks = previous.blocks.remapped(keptHere, rules.size());
+            entities = new ChunkTallies(rules.size());
         }
         loaded = previous == null ? new LongOpenHashSet() : new LongOpenHashSet(previous.loaded);
         scratch = new int[rules.size()];
@@ -221,6 +228,20 @@ public final class DimensionCounts<B, E> {
             }
         }
         return drift;
+    }
+
+    /**
+     * Sets the entity counts of a chunk, one per rule (block rules ignored), and gives them to the
+     * incidents: after a reload, the band counts the entities of every chunk that has some.
+     */
+    public void entitiesCounted(long chunk, int[] entityCounts, long tick) {
+        if (ignored) {
+            return;
+        }
+        entities.set(chunk, masked(entityCounts, entityRulesHere));
+        for (int rule : entityRulesHere) {
+            report(chunk, rule, entities.count(chunk, rule), tick, null);
+        }
     }
 
     /** The count of a rule in a chunk; 0 for a rule that does not apply here. */

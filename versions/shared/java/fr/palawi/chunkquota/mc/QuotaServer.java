@@ -2,6 +2,7 @@ package fr.palawi.chunkquota.mc;
 
 import fr.palawi.chunkquota.core.ModInfo;
 import fr.palawi.chunkquota.core.alert.AlertMessages;
+import fr.palawi.chunkquota.core.alert.CommandLines;
 import fr.palawi.chunkquota.core.config.Config;
 import fr.palawi.chunkquota.core.count.ChunkCounter;
 import fr.palawi.chunkquota.core.count.ChunkKeys;
@@ -15,6 +16,8 @@ import fr.palawi.chunkquota.core.rules.RuleKind;
 import fr.palawi.chunkquota.core.rules.RuleSet;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -47,8 +50,11 @@ public final class QuotaServer {
             new Reference2ObjectOpenHashMap<>();
     private final UnplacedIncidents unplaced;
     private final StaffAlerts alerts;
+    private final List<String> unknownTargets;
+    private final boolean reloadWroteDefaults;
     private long ticks;
     private String reloadError;
+    private int closedByReload;
     private int recountedChunks;
     private int driftChunks;
 
@@ -57,11 +63,18 @@ public final class QuotaServer {
     /**
      * @param previous the state of the config before a reload, whose incidents, loaded chunks and
      *     counts go on; null at startup
+     * @param wroteDefaults whether the reload found no file and wrote the defaults
      */
-    private QuotaServer(MinecraftServer server, Config config, String configError, QuotaServer previous) {
+    private QuotaServer(
+            MinecraftServer server, Config config, String configError, QuotaServer previous, boolean wroteDefaults) {
         this.server = server;
         this.configError = configError;
+        this.reloadWroteDefaults = wroteDefaults;
         RuleSet rules = config.rules();
+        unknownTargets = rules.unknownTargets(BlockStateFacts.INSTANCE, EntityTypeFacts.INSTANCE);
+        if (!unknownTargets.isEmpty()) {
+            LOGGER.warn("[{}] {}", ModInfo.MOD_ID, CommandLines.unknownTargetsText(unknownTargets));
+        }
         int closeAfterTicks = config.incidentsCloseAfterSeconds() * TICKS_PER_SECOND;
         var blockMatcher = rules.matcher(RuleKind.BLOCKS, BlockStateFacts.INSTANCE);
         var entityMatcher = rules.matcher(RuleKind.ENTITIES, EntityTypeFacts.INSTANCE);
@@ -81,7 +94,10 @@ public final class QuotaServer {
                             config.incidentsKeep(),
                             closeAfterTicks,
                             ticks,
-                            previous::logClosed);
+                            incident -> {
+                                previous.logClosed(incident);
+                                closedByReload++;
+                            });
             counter = previous.counter.reloaded(
                     rules, blockMatcher, entityMatcher, incidents, config.ignoredDimensions(), this::opened);
             unplaced = previous.unplaced;
@@ -97,11 +113,11 @@ public final class QuotaServer {
 
     /** Reads the config (CFG-02) and starts counting; called before the levels load. */
     public static void start(MinecraftServer server) {
-        Config.Loaded loaded = Config.startup(ChunkQuotaMod.configDir().resolve(ModInfo.MOD_ID + ".json"));
+        Config.Loaded loaded = Config.startup(configFile());
         if (loaded.error() != null) {
             LOGGER.error("[{}] config error, defaults in use (notify only): {}", ModInfo.MOD_ID, loaded.error());
         }
-        current = new QuotaServer(server, loaded.config(), loaded.error(), null);
+        current = new QuotaServer(server, loaded.config(), loaded.error(), null, false);
         LOGGER.info(
                 "[{}] {} rules, recount every {} s",
                 ModInfo.MOD_ID,
@@ -125,16 +141,57 @@ public final class QuotaServer {
         if (state == null) {
             return "the server is not running";
         }
-        Config.Loaded loaded = Config.startup(ChunkQuotaMod.configDir().resolve(ModInfo.MOD_ID + ".json"));
+        boolean missing = !Files.exists(configFile());
+        Config.Loaded loaded = Config.startup(configFile());
         if (loaded.error() != null) {
             LOGGER.error("[{}] reload failed, previous config kept: {}", ModInfo.MOD_ID, loaded.error());
             state.reloadError = loaded.error();
             return loaded.error();
         }
-        current = new QuotaServer(state.server, loaded.config(), null, state);
+        if (missing) {
+            LOGGER.warn("[{}] reload found no config file, defaults written to {}", ModInfo.MOD_ID, configFile());
+        }
+        state.placeRemaining();
+        QuotaServer next = new QuotaServer(state.server, loaded.config(), null, state, missing);
+        next.countEntitiesAgain();
+        current = next;
         int rules = loaded.config().rules().size();
         LOGGER.info("[{}] config reloaded: {} {}", ModInfo.MOD_ID, rules, rules == 1 ? "rule" : "rules");
         return null;
+    }
+
+    static Path configFile() {
+        return ChunkQuotaMod.configDir().resolve(ModInfo.MOD_ID + ".json");
+    }
+
+    /**
+     * After a reload, every loaded entity counts again with the new rules and this state, so its
+     * moves and removals keep being followed; the old marks would be ignored until the recount.
+     */
+    private void countEntitiesAgain() {
+        for (ServerLevel level : server.getAllLevels()) {
+            DimensionCounts<BlockState, EntityType<?>> dimension = dimension(level);
+            LongIterator chunks = ChunkScan.entityChunks(level).iterator();
+            while (chunks.hasNext()) {
+                long chunk = chunks.nextLong();
+                dimension.entitiesCounted(chunk, recountEntities(dimension, level, chunk), ticks);
+            }
+        }
+    }
+
+    /** The targets of this config that name nothing the game knows. */
+    public List<String> unknownTargets() {
+        return unknownTargets;
+    }
+
+    /** The incidents the reload that made this state closed. */
+    public int closedByReload() {
+        return closedByReload;
+    }
+
+    /** Whether the reload that made this state found no file and wrote the defaults. */
+    public boolean reloadWroteDefaults() {
+        return reloadWroteDefaults;
     }
 
     /** The error of the config file at startup, or null; a failed reload keeps the config in use. */

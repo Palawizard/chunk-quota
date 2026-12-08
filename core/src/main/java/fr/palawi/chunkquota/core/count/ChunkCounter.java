@@ -49,7 +49,8 @@ public final class ChunkCounter<B, E> {
 
     /**
      * The counter for a reloaded config (CFG-02): every dimension seen so far keeps its loaded
-     * chunks and the counts of the rules kept by name and kind, which the next recount checks.
+     * chunks and the block counts of the rules kept by name and kind, which the next recount
+     * checks; the band then counts the loaded entities again.
      *
      * @param newOpened told of the incidents the new counter opens
      */

@@ -12,6 +12,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -58,6 +60,11 @@ public final class Game {
     public static int surface(ServerLevel level, int x, int z) {
         level.getChunk(x >> 4, z >> 4);
         return level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+    }
+
+    /** Whether the entity is on a lead (RULE-02). */
+    public static boolean leashed(Entity entity) {
+        return entity instanceof Leashable leashable && leashable.isLeashed();
     }
 
     /** False while {@code /tick freeze} holds the game. */
