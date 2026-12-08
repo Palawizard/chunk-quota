@@ -8,8 +8,9 @@
 #     (operators have level 2 on the smoke server, reload needs 3);
 #   - as StaffBot: tp to the incident, here, alerts off (a new incident sends nothing) and on, top
 #     with its buttons; over RCON: status, list, top with three chunks in order;
-#   - reload to the smoke rules (hoppers 4, cows 2, short timers): the cows counted before it
-#     are counted again at once (one killed right after, and the recount passes find no drift),
+#   - reload to the smoke rules (hoppers 4, cows 2, short timers): the 3 cows counted before it
+#     are counted again at once, open an incident on one of them and close it when one is killed
+#     right after (and the recount passes find no drift),
 #     the recount opens an incident on the first hopper of a chunk at 30, and the starter
 #     incident closes once its hoppers are broken; in the far area: hoppers
 #     filled, kept over an unload and a load with one alert, broken while the game is frozen
@@ -17,7 +18,8 @@
 #     moved across a chunk border and killed; a named cow not counted, and a cow named after it
 #     was counted left out by the next recount.
 # Boot 2, Invoke-SmokeBrokenConfig: a config file with an error: status says the defaults are in
-# use, reload keeps them and status then says so too, and the file is left as it was.
+# use, reload keeps them and status then says so too, and the file is left as it was; then a
+# config with unknown ids and tags, which reload and status name.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 $smokeRules = @'
@@ -49,10 +51,8 @@ function Get-SmokeLogOffset {
 function Get-SmokeDebugLogText {
     # The recount lines are at debug level, so only in debug.log.
     $debug = Join-Path $serverDir 'logs/debug.log'
-    if (-not (Test-Path -LiteralPath $debug)) { return '' }
-    $text = Get-Content -LiteralPath $debug -Raw -ErrorAction SilentlyContinue
-    if ($null -eq $text) { return '' }
-    return $text
+    if (-not (Test-Path -LiteralPath $debug)) { throw "The server wrote no $debug, where the recount lines go." }
+    return [string](Get-Content -LiteralPath $debug -Raw -ErrorAction Stop)
 }
 
 function Assert-SmokeNoDrift {
@@ -60,11 +60,14 @@ function Assert-SmokeNoDrift {
     param([int]$Offset, [int]$Seconds = 60)
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ($true) {
-        $passes = [regex]::Matches((Get-SmokeDebugLogText).Substring($Offset), 'recount pass done: \d+ chunks, (\d+) with drift')
+        $text = Get-SmokeDebugLogText
+        if ($text.Length -lt $Offset) { throw "debug.log is shorter than before the reload ($($text.Length) < $Offset characters): it was rotated or cut." }
+        $passes = [regex]::Matches($text.Substring($Offset), 'recount pass done: \d+ chunks, (\d+) with drift')
         foreach ($pass in $passes) {
             if ($pass.Groups[1].Value -ne '0') { throw "A recount pass found drift: $($pass.Value)" }
         }
         if ($passes.Count -ge 2) { return }
+        if ($script:serverProcess.HasExited) { throw 'The server stopped while waiting for two recount passes.' }
         if ((Get-Date) -gt $deadline) { throw "Fewer than two recount passes done in $Seconds s." }
         Start-Sleep -Milliseconds 500
     }
@@ -183,21 +186,25 @@ function Invoke-SmokeReloadedRules {
     $area = '4000 4000 4095 4095'
     Invoke-SmokeRcon -Command 'kill @e[type=minecraft:cow,x=4000,y=-64,z=4000,dx=96,dy=400,dz=96]' | Out-Null
     Invoke-SmokeRcon -Command 'fill 4016 200 4016 4031 205 4031 minecraft:air' -Pattern 'Successfully filled|No blocks were filled' | Out-Null
-    foreach ($dx in 0, 2) {
+    # A killed mob stays in the world for its 20-tick death animation, so the reload would count it.
+    Start-Sleep -Seconds 2
+    foreach ($dx in 0, 2, 4) {
         Invoke-SmokeRcon -Command "summon minecraft:cow $(4020 + $dx).5 201 4020.5 {NoAI:1b,Tags:[`"cq_kept`"]}" -Pattern 'Summoned' | Out-Null
     }
     Write-SmokeConfig $smokeRules
     $offset = Get-SmokeLogOffset
     $debugOffset = (Get-SmokeDebugLogText).Length
     Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 2 rules' | Out-Null
+    $keptCows = [int](Wait-SmokeLog -Offset $offset -Pattern '\[Chunk Quota\] #(\d+) cows 3/2 at minecraft:overworld 402[024] 201 4020, chunk 251 251').Groups[1].Value
     Invoke-SmokeRcon -Command 'kill @e[tag=cq_kept,limit=1]' -Pattern 'Killed' | Out-Null
-    Wait-SmokeCount -X 4020 -Z 4020 -Rule 'cows' -Count 1
+    Wait-SmokeCount -X 4020 -Z 4020 -Rule 'cows' -Count 2
+    Wait-SmokeLog -Offset $offset -Pattern "\[Chunk Quota\] #$keptCows cows closed at 2/2 in minecraft:overworld chunk 251 251" | Out-Null
     Invoke-SmokeRcon -Command 'chunkquota list' -Pattern "#$starterId hoppers 49/4 " | Out-Null
     Wait-SmokeLog -Offset $offset -Pattern "hoppers 30/4 at minecraft:overworld $($Starter.ThirtyX) 230 $($Starter.ThirtyZ)," | Out-Null
     Assert-SmokeNoDrift -Offset $debugOffset
     Invoke-SmokeRcon -Command "fill $($Starter.X) 230 $($Starter.Z) $($Starter.X + 6) 230 $($Starter.Z + 6) minecraft:air" -Pattern 'Successfully filled 49' | Out-Null
     Wait-SmokeLog -Offset $offset -Pattern "\[Chunk Quota\] #$starterId hoppers closed at 0/4 " | Out-Null
-    Write-Host '  after the reload, cows counted before it followed at once with no drift, the recount placed a new incident on its first hopper, and the starter incident closed'
+    Write-Host '  after the reload, cows counted before it opened an incident on one of them and followed a kill at once with no drift, the recount placed a new incident on its first hopper, and the starter incident closed'
 
     $offset = Get-SmokeLogOffset
     Invoke-SmokeRcon -Command 'fill 4040 200 4040 4044 200 4040 minecraft:hopper' -Pattern 'Successfully filled 5' | Out-Null
@@ -275,16 +282,24 @@ function Invoke-SmokeQuota {
 function Invoke-SmokeBrokenConfig {
     param([string]$JavaExe, [string[]]$LaunchArgs)
     $broken = '{"rules": 3}'
+    # A block id in an entity rule and the reverse match nothing either; the two real tags must not be named.
+    $typos = '{"rules": [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hoppers", "#minecraft:beds", "minecraft:cow"], "limit": 4}, {"name": "cows", "kind": "entities", "targets": ["#minecraft:cowz", "#minecraft:skeletons"], "limit": 2}]}'
     Write-SmokeConfig $broken
     Invoke-Server -JavaExe $JavaExe -LaunchArgs $LaunchArgs -Boot 'boot 2: broken config' `
-        -ExpectedModError 'config error, defaults in use|reload failed, previous config kept' -WhileRunning {
+        -ExpectedModError 'config error, defaults in use|reload failed, previous config kept|targets? match(es)? nothing' -WhileRunning {
         Invoke-SmokeRcon -Command 'chunkquota status' -Pattern '^\[Chunk Quota\] Chunk Quota [^,]+, config error, defaults in use: .*rules must be a list of rules' | Out-Null
         $offset = Get-SmokeLogOffset
         Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config error, previous config kept: ' | Out-Null
         Wait-SmokeLog -Offset $offset -Pattern 'reload failed, previous config kept: .*rules must be a list of rules' | Out-Null
         Invoke-SmokeRcon -Command 'chunkquota status' -Pattern 'defaults in use: .*; last reload failed, config in use kept: .*rules must be a list of rules' | Out-Null
-        Write-Host '  a broken config file left the defaults in use, said so in status, and reload kept them and said so too'
+        $after = [System.IO.File]::ReadAllText((Get-SmokeConfigPath))
+        if ($after -ne $broken) { throw "The broken config file was changed: $after" }
+        Write-Host '  a broken config file left the defaults in use, said so in status, and reload kept them, said so too and left the file as it was'
+
+        Write-SmokeConfig $typos
+        $unknown = '3 targets match nothing: hoppers minecraft:hoppers, hoppers minecraft:cow, cows #minecraft:cowz'
+        Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern "^\[Chunk Quota\] Config reloaded: 2 rules\s*$unknown" | Out-Null
+        Invoke-SmokeRcon -Command 'chunkquota status' -Pattern "config ok; $unknown" | Out-Null
+        Write-Host '  reload and status named the ids and tags the game does not know, and only those'
     } | Out-Null
-    $after = [System.IO.File]::ReadAllText((Get-SmokeConfigPath))
-    if ($after -ne $broken) { throw "The broken config file was changed: $after" }
 }
