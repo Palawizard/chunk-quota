@@ -39,31 +39,50 @@ public final class QuotaServer {
     private static volatile QuotaServer current;
 
     private final MinecraftServer server;
+    private final String configError;
     private final ChunkCounter<BlockState, EntityType<?>> counter;
     private final RecountSchedule<RecountTarget> recount;
     private final Reference2ObjectOpenHashMap<Level, DimensionCounts<BlockState, EntityType<?>>> dimensions =
             new Reference2ObjectOpenHashMap<>();
-    private final List<Incident> unplaced = new ArrayList<>();
+    private final List<Incident> unplaced;
     private final StaffAlerts alerts;
     private int recountedChunks;
     private int driftChunks;
 
     private record RecountTarget(ServerLevel level, long chunk) {}
 
-    private QuotaServer(MinecraftServer server, Config config) {
+    /**
+     * @param previous the state of the config before a reload, whose incidents, loaded chunks and
+     *     counts go on; null at startup
+     */
+    private QuotaServer(MinecraftServer server, Config config, String configError, QuotaServer previous) {
         this.server = server;
+        this.configError = configError;
         RuleSet rules = config.rules();
-        IncidentRegistry incidents = new IncidentRegistry(
-                rules, config.incidentsKeep(), config.incidentsCloseAfterSeconds() * TICKS_PER_SECOND);
-        counter = new ChunkCounter<>(
-                rules,
-                rules.matcher(RuleKind.BLOCKS, BlockStateFacts.INSTANCE),
-                rules.matcher(RuleKind.ENTITIES, EntityTypeFacts.INSTANCE),
-                incidents,
-                config.ignoredDimensions(),
-                this::opened);
+        int closeAfterTicks = config.incidentsCloseAfterSeconds() * TICKS_PER_SECOND;
+        var blockMatcher = rules.matcher(RuleKind.BLOCKS, BlockStateFacts.INSTANCE);
+        var entityMatcher = rules.matcher(RuleKind.ENTITIES, EntityTypeFacts.INSTANCE);
         recount = new RecountSchedule<>(config.recountSeconds() * TICKS_PER_SECOND, config.recountChunksPerTick());
-        alerts = new StaffAlerts(server, config.alertsCooldownSeconds(), config.alertsMaxLinesPerMinute());
+        if (previous == null) {
+            IncidentRegistry incidents = new IncidentRegistry(rules, config.incidentsKeep(), closeAfterTicks);
+            counter = new ChunkCounter<>(
+                    rules, blockMatcher, entityMatcher, incidents, config.ignoredDimensions(), this::opened);
+            unplaced = new ArrayList<>();
+        } else {
+            IncidentRegistry incidents = previous.counter
+                    .incidents()
+                    .reloaded(rules, config.incidentsKeep(), closeAfterTicks, previous.now(), previous::logClosed);
+            counter = previous.counter.reloaded(
+                    rules, blockMatcher, entityMatcher, incidents, config.ignoredDimensions());
+            unplaced = previous.unplaced;
+            unplaced.removeIf(incident -> !incident.open());
+            recount.passSoon();
+        }
+        alerts = new StaffAlerts(
+                server,
+                config.alertsCooldownSeconds(),
+                config.alertsMaxLinesPerMinute(),
+                previous == null ? null : previous.alerts);
     }
 
     /** Reads the config (CFG-02) and starts counting; called before the levels load. */
@@ -72,12 +91,61 @@ public final class QuotaServer {
         if (loaded.error() != null) {
             LOGGER.error("[{}] config error, defaults in use (notify only): {}", ModInfo.MOD_ID, loaded.error());
         }
-        current = new QuotaServer(server, loaded.config());
+        current = new QuotaServer(server, loaded.config(), loaded.error(), null);
         LOGGER.info(
                 "[{}] {} rules, recount every {} s",
                 ModInfo.MOD_ID,
                 loaded.config().rules().size(),
                 loaded.config().recountSeconds());
+    }
+
+    /** The state of the running server, for the commands; null when no server runs. */
+    public static QuotaServer current() {
+        return current;
+    }
+
+    /**
+     * {@code /chunkquota reload} (CFG-02): reads the file again and applies it as a whole, or keeps
+     * the config in use. A missing file is written with the defaults, as at startup.
+     *
+     * @return the error that kept the config in use, or null when the new config applies
+     */
+    public static String reload() {
+        QuotaServer state = onServerThread();
+        if (state == null) {
+            return "the server is not running";
+        }
+        Config.Loaded loaded = Config.startup(ChunkQuotaMod.configDir().resolve(ModInfo.MOD_ID + ".json"));
+        if (loaded.error() != null) {
+            LOGGER.error("[{}] reload failed, previous config kept: {}", ModInfo.MOD_ID, loaded.error());
+            return loaded.error();
+        }
+        current = new QuotaServer(state.server, loaded.config(), null, state);
+        int rules = loaded.config().rules().size();
+        LOGGER.info("[{}] config reloaded: {} {}", ModInfo.MOD_ID, rules, rules == 1 ? "rule" : "rules");
+        return null;
+    }
+
+    /** The error of the config file at startup, or null; a failed reload keeps the config in use. */
+    public String configError() {
+        return configError;
+    }
+
+    public ChunkCounter<BlockState, EntityType<?>> counter() {
+        return counter;
+    }
+
+    public StaffAlerts alerts() {
+        return alerts;
+    }
+
+    /** The loaded chunks counted, ignored dimensions left out. */
+    public int countedChunks() {
+        int chunks = 0;
+        for (DimensionCounts<BlockState, EntityType<?>> dimension : counter.dimensions()) {
+            chunks += dimension.ignored() ? 0 : dimension.loadedChunks().size();
+        }
+        return chunks;
     }
 
     public static void stop() {
@@ -105,7 +173,9 @@ public final class QuotaServer {
             return;
         }
         DimensionCounts<BlockState, EntityType<?>> dimension = state.dimension(level);
-        if (!dimension.ignored()) {
+        if (dimension.ignored()) {
+            dimension.chunkLoaded(chunk.getPos().toLong(), null, state.now());
+        } else {
             dimension.chunkLoaded(chunk.getPos().toLong(), ChunkScan.blockCounts(dimension, chunk), state.now());
             state.placeOpened(dimension, level, chunk);
         }
@@ -186,7 +256,7 @@ public final class QuotaServer {
         return server.getTickCount();
     }
 
-    private DimensionCounts<BlockState, EntityType<?>> dimension(Level level) {
+    DimensionCounts<BlockState, EntityType<?>> dimension(Level level) {
         DimensionCounts<BlockState, EntityType<?>> dimension = dimensions.get(level);
         if (dimension == null) {
             dimension = counter.dimension(Game.dimensionId(level));
@@ -196,7 +266,7 @@ public final class QuotaServer {
     }
 
     private void tick() {
-        counter.incidents().tick(now(), incident -> LOGGER.info(AlertMessages.consoleClosed(incident)));
+        counter.incidents().tick(now(), this::logClosed);
         alerts.tick(now());
         if (recount.tick(this::recountTargets, this::recount)) {
             LOGGER.debug(
@@ -209,6 +279,9 @@ public final class QuotaServer {
     private List<RecountTarget> recountTargets() {
         List<RecountTarget> targets = new ArrayList<>();
         for (ServerLevel level : server.getAllLevels()) {
+            if (dimension(level).ignored()) {
+                continue;
+            }
             LongIterator chunks = dimension(level).loadedChunks().iterator();
             while (chunks.hasNext()) {
                 targets.add(new RecountTarget(level, chunks.nextLong()));
@@ -256,6 +329,10 @@ public final class QuotaServer {
             }
         });
         return counts;
+    }
+
+    private void logClosed(Incident incident) {
+        LOGGER.info(AlertMessages.consoleClosed(incident));
     }
 
     private void opened(Incident incident) {

@@ -18,16 +18,18 @@ import net.minecraft.server.level.ServerPlayer;
  * {@code chunkquota.alerts} and have not turned alerts off. {@link AlertGate} decides which lines
  * go out. Server thread only.
  */
-final class StaffAlerts {
+public final class StaffAlerts {
     private static final int TICKS_PER_SECOND = 20;
 
     private final MinecraftServer server;
     private final AlertGate gate;
-    private final Set<UUID> alertsOff = new HashSet<>();
+    private final Set<UUID> alertsOff;
 
-    StaffAlerts(MinecraftServer server, int cooldownSeconds, int maxLinesPerMinute) {
+    /** @param previous the alerts before a config reload, whose players with alerts off stay so */
+    StaffAlerts(MinecraftServer server, int cooldownSeconds, int maxLinesPerMinute, StaffAlerts previous) {
         this.server = server;
         gate = new AlertGate(cooldownSeconds * TICKS_PER_SECOND, maxLinesPerMinute);
+        alertsOff = previous == null ? new HashSet<>() : previous.alertsOff;
     }
 
     /** A new incident, with every rule over its limit in its chunk. */
@@ -46,7 +48,7 @@ final class StaffAlerts {
     }
 
     /** {@code /chunkquota alerts on|off}, kept until the server stops. */
-    void alerts(UUID player, boolean on) {
+    public void alerts(UUID player, boolean on) {
         if (on) {
             alertsOff.remove(player);
         } else {

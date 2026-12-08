@@ -9,8 +9,10 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 /** Calls whose signature changes between Minecraft versions; one copy per version. */
 public final class Game {
@@ -44,6 +46,16 @@ public final class Game {
             out.append(Component.literal(part.text()).setStyle(style));
         }
         return out;
+    }
+
+    /** Moves a player to another place, in any level, keeping where they look. */
+    public static void teleport(ServerPlayer player, ServerLevel level, double x, double y, double z) {
+        player.teleportTo(level, x, y, z, player.getYRot(), player.getXRot());
+    }
+
+    /** The y above the highest motion-blocking block of a column. */
+    public static int surface(ServerLevel level, int x, int z) {
+        return level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
     }
 
     /** A resource id already checked by the config ({@code namespace:path}). */
