@@ -16,10 +16,11 @@
 #     filled, kept over an unload and a load with one alert, broken while the game is frozen
 #     (no close) and closed once it runs again; cows summoned,
 #     moved across a chunk border and killed; a named cow not counted, and a cow named after it
-#     was counted left out by the next recount.
+#     was counted left out by the next recount; a command block minecart runs chunkquota status.
 # Boot 2, Invoke-SmokeBrokenConfig: a config file with an error: status says the defaults are in
 # use, reload keeps them and status then says so too, and the file is left as it was; then a
-# config with unknown ids and tags, which reload and status name.
+# config with unknown ids and tags, which reload and status name, and a datapack reload that
+# defines one of the tags, which leaves the list until the pack is disabled.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 $smokeRules = @'
@@ -257,6 +258,18 @@ function Invoke-SmokeReloadedRules {
     Invoke-SmokeRcon -Command "data merge entity @e[tag=cq_rename,limit=1] {CustomName:'`"Rosie`"'}" -Pattern 'Modified entity data' | Out-Null
     Wait-SmokeCount -X 4088 -Z 4040 -Rule 'cows' -Count 0
     Write-Host '  a named cow was not counted, and a cow named after it was counted left the count at the recount'
+
+    # A command block minecart is an entity source at op level 2: it runs the subcommands of that level.
+    Invoke-SmokeRcon -Command 'setblock 4070 209 4070 minecraft:redstone_block' -Pattern 'Changed the block' | Out-Null
+    Invoke-SmokeRcon -Command 'setblock 4070 210 4070 minecraft:activator_rail' -Pattern 'Changed the block' | Out-Null
+    Invoke-SmokeRcon -Command 'summon minecraft:command_block_minecart 4070.5 210 4070.5 {Command:"chunkquota status",Tags:["cq_minecart"]}' -Pattern 'Summoned' | Out-Null
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Invoke-SmokeRcon -Command 'data get entity @e[tag=cq_minecart,limit=1] LastOutput') -notmatch 'kept incidents') {
+        if ((Get-Date) -gt $deadline) { throw 'The command block minecart did not run chunkquota status in 10 s.' }
+        Start-Sleep -Milliseconds 500
+    }
+    Invoke-SmokeRcon -Command 'kill @e[tag=cq_minecart]' -Pattern 'Killed' | Out-Null
+    Write-Host '  a command block minecart ran chunkquota status'
 }
 
 function Invoke-SmokeQuota {
@@ -283,7 +296,7 @@ function Invoke-SmokeBrokenConfig {
     param([string]$JavaExe, [string[]]$LaunchArgs)
     $broken = '{"rules": 3}'
     # A block id in an entity rule and the reverse match nothing either; the two real tags must not be named.
-    $typos = '{"rules": [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hoppers", "#minecraft:beds", "minecraft:cow"], "limit": 4}, {"name": "cows", "kind": "entities", "targets": ["#minecraft:cowz", "#minecraft:skeletons"], "limit": 2}]}'
+    $typos = '{"rules": [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hoppers", "#minecraft:beds", "minecraft:cow", "#chunkquota_smoke:farm"], "limit": 4}, {"name": "cows", "kind": "entities", "targets": ["#minecraft:cowz", "#minecraft:skeletons"], "limit": 2}]}'
     Write-SmokeConfig $broken
     Invoke-Server -JavaExe $JavaExe -LaunchArgs $LaunchArgs -Boot 'boot 2: broken config' `
         -ExpectedModError 'config error, defaults in use|reload failed, previous config kept|targets? match(es)? nothing' -WhileRunning {
@@ -297,9 +310,25 @@ function Invoke-SmokeBrokenConfig {
         Write-Host '  a broken config file left the defaults in use, said so in status, and reload kept them, said so too and left the file as it was'
 
         Write-SmokeConfig $typos
-        $unknown = '3 targets match nothing: hoppers minecraft:hoppers, hoppers minecraft:cow, cows #minecraft:cowz'
+        $unknown = '4 targets match nothing: hoppers minecraft:hoppers, hoppers minecraft:cow, hoppers #chunkquota_smoke:farm, cows #minecraft:cowz'
         Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern "^\[Chunk Quota\] Config reloaded: 2 rules\s*$unknown" | Out-Null
         Invoke-SmokeRcon -Command 'chunkquota status' -Pattern "config ok; $unknown" | Out-Null
         Write-Host '  reload and status named the ids and tags the game does not know, and only those'
+
+        # A datapack that defines the missing tag; /reload enables a pack it finds.
+        $pack = Join-Path $serverDir 'smokeworld/datapacks/chunkquota_smoke'
+        New-Item -ItemType Directory -Path (Join-Path $pack 'data/chunkquota_smoke/tags/block') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $pack 'pack.mcmeta'), '{"pack": {"pack_format": 48, "supported_formats": [48, 99], "description": "smoke tags"}}')
+        [System.IO.File]::WriteAllText((Join-Path $pack 'data/chunkquota_smoke/tags/block/farm.json'), '{"values": ["minecraft:hopper"]}')
+        $offset = Get-SmokeLogOffset
+        Invoke-SmokeRcon -Command 'reload' -Pattern 'Reloading' | Out-Null
+        $left = '3 targets match nothing: hoppers minecraft:hoppers, hoppers minecraft:cow, cows #minecraft:cowz'
+        Wait-SmokeLog -Offset $offset -Pattern $left | Out-Null
+        Invoke-SmokeRcon -Command 'chunkquota status' -Pattern "config ok; $left" | Out-Null
+        $offset = Get-SmokeLogOffset
+        Invoke-SmokeRcon -Command 'datapack disable "file/chunkquota_smoke"' -Pattern 'Disabling data pack' | Out-Null
+        Wait-SmokeLog -Offset $offset -Pattern $unknown | Out-Null
+        Invoke-SmokeRcon -Command 'chunkquota status' -Pattern "config ok; $unknown" | Out-Null
+        Write-Host '  a datapack reload that defined a missing tag took it off the list, and disabling the pack put it back'
     } | Out-Null
 }

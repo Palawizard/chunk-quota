@@ -18,7 +18,8 @@
 
 function Get-SmokeServerProperties {
     # Operators get level 2, the staff level: /chunkquota reload, at level 3, stays refused to them.
-    return @('op-permission-level=2')
+    # Command blocks, minecarts included, run only when enabled.
+    return @('op-permission-level=2', 'enable-command-block=true')
 }
 
 function Invoke-SmokeRcon {
