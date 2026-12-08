@@ -4,6 +4,9 @@
 #   - /chunkquota answers the mod version over RCON;
 #   - the headless join client, a vanilla client without the mod, joins, uses a spawn egg and a
 #     block on a block under it, and leaves;
+#   - the test harness works: the join client logs chat click and hover events, the action bar,
+#     block and slot updates, entities added and removed, and the output of a command it runs;
+#     a command run through RCON 'execute as' runs as that player;
 #   - every game hook of the mod logs that it was reached: block change, chunk load and unload,
 #     entity add from each source, entity chunk change, entity removal, block placement by a
 #     dispenser. The trace logs each hook once per boot, so a wait proves that the hook was
@@ -55,6 +58,64 @@ function Wait-JoinBotLog {
     }
 }
 
+function Invoke-SmokeBotCommand {
+    # Runs a command as the player, through RCON: the player's position and '@s', the console's
+    # output and permission level.
+    param([string]$Name, [string]$Command, [string]$Pattern)
+    return Invoke-SmokeRcon -Command "execute as $Name at @s run $Command" -Pattern $Pattern
+}
+
+function Get-SmokeProtocolId {
+    # The protocol id the join bot logs for an entity type, an item or a block (default state).
+    param([ValidateSet('entity', 'item', 'block')][string]$Kind, [string]$Id)
+    $answer = Invoke-SmokeRcon -Command "cqtest id $Kind $Id" -Pattern "^$Kind $([regex]::Escape($Id)) \d+$"
+    return [int]($answer -split ' ')[-1]
+}
+
+function Invoke-SmokeHarness {
+    # The join client stands on a stone block at y 249, with its chunk loaded.
+    param([string]$Name)
+    $hopperState = Get-SmokeProtocolId -Kind block -Id 'minecraft:hopper'
+    $hopperItem = Get-SmokeProtocolId -Kind item -Id 'minecraft:hopper'
+    $displayType = Get-SmokeProtocolId -Kind entity -Id 'minecraft:block_display'
+
+    $message = '{"text":"Harness ","extra":[{"text":"[Run]","clickEvent":{"action":"run_command","value":"/cqtest"},"hoverEvent":{"action":"show_text","contents":"Hover text"}}]}'
+    Invoke-SmokeRcon -Command "tellraw $Name $message" -Pattern '^$' | Out-Null
+    Wait-JoinBotLog -Pattern 'chat: Harness \[Run\]'
+    Wait-JoinBotLog -Pattern 'chat click: run_command /cqtest'
+    Wait-JoinBotLog -Pattern 'chat hover: Hover text'
+    Invoke-SmokeRcon -Command "cqtest actionbar $Name Overlay text" -Pattern "^actionbar sent to $Name$" | Out-Null
+    Wait-JoinBotLog -Pattern 'actionbar: Overlay text'
+    Invoke-SmokeRcon -Command "title $Name actionbar `"Title text`"" -Pattern 'actionbar' | Out-Null
+    Wait-JoinBotLog -Pattern 'actionbar: Title text'
+
+    # One block, then four in one section in one tick (one section update packet).
+    Invoke-SmokeBotCommand -Name $Name -Command 'setblock ~2 ~-1 ~ minecraft:hopper' -Pattern 'Changed the block' | Out-Null
+    Wait-JoinBotLog -Pattern "block -?\d+ 249 -?\d+ state $hopperState\b"
+    $position = [regex]::Match((Get-JoinBotLog $serverDir $Name), 'at (-?\d+)\.\d 250\.0 (-?\d+)\.\d')
+    $x0 = [Math]::Floor([int]$position.Groups[1].Value / 16) * 16
+    $z0 = [Math]::Floor([int]$position.Groups[2].Value / 16) * 16
+    Invoke-SmokeRcon -Command "fill $x0 246 $z0 $($x0 + 3) 246 $z0 minecraft:hopper" -Pattern 'Successfully filled 4' | Out-Null
+    foreach ($dx in 0..3) { Wait-JoinBotLog -Pattern "block $($x0 + $dx) 246 $z0 state $hopperState\b" }
+
+    Invoke-SmokeRcon -Command "give $Name minecraft:hopper 5" -Pattern 'Gave 5' | Out-Null
+    Wait-JoinBotLog -Pattern "slot container 0 slot \d+ item $hopperItem count 5"
+
+    Invoke-SmokeBotCommand -Name $Name -Command 'summon minecraft:block_display ~ ~ ~ {Tags:["cq_harness"]}' -Pattern 'Summoned' | Out-Null
+    Wait-JoinBotLog -Pattern "entity add \d+ type $displayType at"
+    $entityId = [regex]::Match((Get-JoinBotLog $serverDir $Name), "entity add (\d+) type $displayType at").Groups[1].Value
+    Invoke-SmokeRcon -Command 'kill @e[tag=cq_harness]' -Pattern 'Killed' | Out-Null
+    Wait-JoinBotLog -Pattern "entity remove( \d+)* $entityId\b"
+
+    Invoke-SmokeBotCommand -Name $Name -Command 'cqtest actionbar @s Run as the player' -Pattern "^actionbar sent to $Name$" | Out-Null
+    Wait-JoinBotLog -Pattern 'actionbar: Run as the player'
+    Invoke-SmokeRcon -Command "op $Name" -Pattern 'Made' | Out-Null
+    Invoke-SmokeRcon -Command "tellraw $Name `"joinbot:run cqtest id item minecraft:hopper`"" -Pattern '^$' | Out-Null
+    Wait-JoinBotLog -Pattern "chat: item minecraft:hopper $hopperItem"
+    Invoke-SmokeRcon -Command "deop $Name" -Pattern 'Made' | Out-Null
+    Write-Host '  the test harness logged chat events, the action bar, blocks, slots, entities and command output'
+}
+
 function Invoke-SmokeJoin {
     # The client stands on a stone block high in the air, uses a spawn egg on it, then a stone
     # block, and leaves by itself after its stay.
@@ -63,7 +124,7 @@ function Invoke-SmokeJoin {
     Install-JoinBotClasses -JavaExe $JavaExe -Destination (Join-Path $serverDir 'join-bot')
     $offset = (Get-ServerLogText $serverDir).Length
     $bot = Start-JoinBotProcess -JavaExe $JavaExe -ClassDir 'join-bot' -WorkDir $serverDir -Port $ServerPort `
-        -Protocol $settings.Protocol -Name 'SmokeBot' -StaySeconds 20 -ViewDistance 4
+        -Protocol $settings.Protocol -Name 'SmokeBot' -StaySeconds 45 -ViewDistance 4
     try {
         Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern 'SmokeBot\[[^\]]*\] logged in' -Seconds 120 -Offset $offset
         Invoke-SmokeRcon -Command 'execute at SmokeBot run tp SmokeBot ~ 250 ~' -Pattern 'Teleported' | Out-Null
@@ -75,6 +136,7 @@ function Invoke-SmokeJoin {
         Invoke-SmokeRcon -Command 'give SmokeBot minecraft:stone' -Pattern 'Gave 1' | Out-Null
         Invoke-SmokeRcon -Command 'tellraw SmokeBot "joinbot:use-item-below"' -Pattern '^$' | Out-Null
         Wait-SmokeHook 'block-item-place:player'
+        Invoke-SmokeHarness -Name 'SmokeBot'
         Assert-JoinBotLeft -Process $bot -WorkDir $serverDir -Name 'SmokeBot' -Seconds 60
         Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern 'SmokeBot lost connection' -Seconds 30 -Offset $offset
         Write-Host '  a vanilla client without the mod joined, used items and left normally'

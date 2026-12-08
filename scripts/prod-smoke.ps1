@@ -54,6 +54,13 @@ function Get-ModJar {
     return $jar
 }
 
+function Get-TestModJar {
+    # The dev-only test mod (testmod/<minecraft>-<loader>), built with the band into build/testmod.
+    $jar = Join-Path (Get-BandDirectory $loaderConfig) "build/testmod/cqtest-$($band.compileTarget)-$Loader.jar"
+    if (-not (Test-Path -LiteralPath $jar)) { throw "No test mod JAR $jar. Build the band first." }
+    return $jar
+}
+
 function Install-FabricServer {
     $installers = Invoke-RestMethod -Uri 'https://meta.fabricmc.net/v2/versions/installer' -TimeoutSec 120
     $installer = ($installers | Where-Object { $_.stable } | Select-Object -First 1).version
@@ -113,11 +120,12 @@ function Write-ServerConfig {
 }
 
 function Reset-ServerState {
-    param([string]$ModJar)
+    param([string]$ModJar, [string]$TestModJar)
     $mods = Join-Path $serverDir 'mods'
     if (Test-Path -LiteralPath $mods) { Remove-Item -LiteralPath $mods -Recurse -Force }
     New-Item -ItemType Directory -Path $mods -Force | Out-Null
     Copy-Item -LiteralPath $ModJar -Destination $mods
+    Copy-Item -LiteralPath $TestModJar -Destination $mods
     foreach ($stale in 'smokeworld', 'logs', 'crash-reports', "config/$modId.json") {
         $path = Join-Path $serverDir $stale
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
@@ -283,6 +291,7 @@ New-Item -ItemType Directory -Path $serverDir -Force | Out-Null
 
 $javaExe = Get-JavaExe -Version $band.java
 $modJar = Get-ModJar
+$testModJar = Get-TestModJar
 
 $installKey = switch ($Loader) {
     'fabric' { "fabric $($band.compileTarget) $($bandProps['fabric_loader_version'])" }
@@ -312,7 +321,7 @@ if (-not $installed) {
 }
 
 Write-ServerConfig
-Reset-ServerState -ModJar $modJar
+Reset-ServerState -ModJar $modJar -TestModJar $testModJar
 if ($Loader -eq 'fabric') {
     $launchArgs = @('-Xmx2G', '-jar', 'fabric-server-launch.jar', 'nogui')
 } else {
