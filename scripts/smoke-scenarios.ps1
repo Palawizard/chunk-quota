@@ -6,7 +6,8 @@
 #     block on a block under it, and leaves;
 #   - every game hook of the mod logs that it was reached: block change, chunk load and unload,
 #     entity add from each source, entity chunk change, entity removal, block placement by a
-#     dispenser.
+#     dispenser. The trace logs each hook once per boot, so a wait proves that the hook was
+#     reached during the boot, not that this step reached it.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 function Get-SmokeServerProperties {
@@ -23,7 +24,13 @@ function Invoke-SmokeRcon {
 function Wait-SmokeHook {
     param([string]$Hook, [int]$Seconds = 60)
     $pattern = "\[$($modProps['mod_id'])\] hook $([regex]::Escape($Hook)) reached"
-    Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern $pattern -Seconds $Seconds
+    try {
+        Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern $pattern -Seconds $Seconds
+    } catch {
+        $botLog = Get-JoinBotLog $serverDir 'SmokeBot'
+        if ($botLog) { throw "$($_.Exception.Message) Join bot log:$([Environment]::NewLine)$botLog" }
+        throw
+    }
     Write-Host "  hook $Hook reached"
 }
 
@@ -47,14 +54,14 @@ function Invoke-SmokeJoin {
         -Protocol $settings.Protocol -Name 'SmokeBot' -StaySeconds 20 -ViewDistance 4
     try {
         Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern 'SmokeBot\[[^\]]*\] logged in' -Seconds 120 -Offset $offset
-        Invoke-SmokeRcon -Command 'execute at SmokeBot run tp SmokeBot ~ 250 ~' | Out-Null
+        Invoke-SmokeRcon -Command 'execute at SmokeBot run tp SmokeBot ~ 250 ~' -Pattern 'Teleported' | Out-Null
         Wait-JoinBotLog -Pattern 'at -?\d+\.\d -?250\.0 -?\d+\.\d'
         Invoke-SmokeRcon -Command 'execute at SmokeBot run setblock ~ ~-1 ~ minecraft:stone' -Pattern 'Changed the block' | Out-Null
         Invoke-SmokeRcon -Command 'give SmokeBot minecraft:cow_spawn_egg' -Pattern 'Gave 1' | Out-Null
-        Invoke-SmokeRcon -Command 'tellraw SmokeBot "joinbot:use-item-below"' | Out-Null
+        Invoke-SmokeRcon -Command 'tellraw SmokeBot "joinbot:use-item-below"' -Pattern '^$' | Out-Null
         Wait-SmokeHook 'spawn-egg-use'
         Invoke-SmokeRcon -Command 'give SmokeBot minecraft:stone' -Pattern 'Gave 1' | Out-Null
-        Invoke-SmokeRcon -Command 'tellraw SmokeBot "joinbot:use-item-below"' | Out-Null
+        Invoke-SmokeRcon -Command 'tellraw SmokeBot "joinbot:use-item-below"' -Pattern '^$' | Out-Null
         Wait-SmokeHook 'block-item-place:player'
         Assert-JoinBotLeft -Process $bot -WorkDir $serverDir -Name 'SmokeBot' -Seconds 60
         Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern 'SmokeBot lost connection' -Seconds 30 -Offset $offset
@@ -67,7 +74,7 @@ function Invoke-SmokeJoin {
 function Invoke-SmokeWorldHooks {
     # A far area no player is near: generated, loaded, changed, unloaded and loaded again from disk.
     $area = '4000 4000 4095 4095'
-    Invoke-SmokeRcon -Command "forceload add $area" | Out-Null
+    Invoke-SmokeRcon -Command "forceload add $area" -Pattern '^Marked \d+ chunks' | Out-Null
     Wait-SmokeHook 'chunk-load'
     Wait-SmokeHook 'entity-add:world-generation'
     Invoke-SmokeRcon -Command 'setblock 4008 200 4008 minecraft:stone' -Pattern 'Changed the block' | Out-Null
@@ -86,15 +93,15 @@ function Invoke-SmokeWorldHooks {
     Wait-SmokeHook 'entity-remove:killed'
 
     Invoke-SmokeRcon -Command 'setblock 4016 200 4016 minecraft:dispenser[facing=up]' -Pattern 'Changed the block' | Out-Null
-    Invoke-SmokeRcon -Command 'item replace block 4016 200 4016 container.0 with minecraft:shulker_box' | Out-Null
+    Invoke-SmokeRcon -Command 'item replace block 4016 200 4016 container.0 with minecraft:shulker_box' -Pattern '^Replaced a slot' | Out-Null
     Invoke-SmokeRcon -Command 'setblock 4017 200 4016 minecraft:redstone_block' -Pattern 'Changed the block' | Out-Null
     Wait-SmokeHook 'block-item-place:no-player'
 
     Invoke-SmokeRcon -Command 'summon minecraft:cow 4020 201 4020 {NoAI:1b,PersistenceRequired:1b}' -Pattern 'Summoned' | Out-Null
-    Invoke-SmokeRcon -Command "forceload remove $area" | Out-Null
+    Invoke-SmokeRcon -Command "forceload remove $area" -Pattern '^Unmarked \d+ chunks' | Out-Null
     Wait-SmokeHook 'chunk-unload'
     Wait-SmokeHook 'entity-remove:unloaded_to_chunk'
-    Invoke-SmokeRcon -Command "forceload add $area" | Out-Null
+    Invoke-SmokeRcon -Command "forceload add $area" -Pattern '^Marked \d+ chunks' | Out-Null
     Wait-SmokeHook 'entity-add:disk'
 }
 
