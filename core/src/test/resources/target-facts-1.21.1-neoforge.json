@@ -1,0 +1,230 @@
+{
+  "source": "NeoForge 21.1.268 (Minecraft 1.21.1): mob categories from EntityType, block entity holders from BlockEntityType, tags from the vanilla and NeoForge data, nested tags resolved",
+  "entityTypes": {
+    "minecraft:cow": {
+      "category": "creature",
+      "tags": []
+    },
+    "minecraft:mooshroom": {
+      "category": "creature",
+      "tags": []
+    },
+    "minecraft:zombie": {
+      "category": "monster",
+      "tags": [
+        "minecraft:can_breathe_under_water",
+        "minecraft:ignores_poison_and_regen",
+        "minecraft:inverted_healing_and_harm",
+        "minecraft:no_anger_from_wind_charge",
+        "minecraft:sensitive_to_smite",
+        "minecraft:undead",
+        "minecraft:wither_friends",
+        "minecraft:zombies"
+      ]
+    },
+    "minecraft:skeleton": {
+      "category": "monster",
+      "tags": [
+        "minecraft:can_breathe_under_water",
+        "minecraft:ignores_poison_and_regen",
+        "minecraft:inverted_healing_and_harm",
+        "minecraft:no_anger_from_wind_charge",
+        "minecraft:sensitive_to_smite",
+        "minecraft:skeletons",
+        "minecraft:undead",
+        "minecraft:wither_friends"
+      ]
+    },
+    "minecraft:wither_skeleton": {
+      "category": "monster",
+      "tags": [
+        "minecraft:can_breathe_under_water",
+        "minecraft:ignores_poison_and_regen",
+        "minecraft:inverted_healing_and_harm",
+        "minecraft:sensitive_to_smite",
+        "minecraft:skeletons",
+        "minecraft:undead",
+        "minecraft:wither_friends"
+      ]
+    },
+    "minecraft:pillager": {
+      "category": "monster",
+      "tags": [
+        "minecraft:illager",
+        "minecraft:illager_friends",
+        "minecraft:raiders"
+      ]
+    },
+    "minecraft:villager": {
+      "category": "misc",
+      "tags": []
+    },
+    "minecraft:bat": {
+      "category": "ambient",
+      "tags": [
+        "minecraft:fall_damage_immune"
+      ]
+    },
+    "minecraft:axolotl": {
+      "category": "axolotls",
+      "tags": [
+        "minecraft:aquatic",
+        "minecraft:can_breathe_under_water",
+        "minecraft:sensitive_to_impaling"
+      ]
+    },
+    "minecraft:glow_squid": {
+      "category": "underground_water_creature",
+      "tags": [
+        "minecraft:aquatic",
+        "minecraft:axolotl_hunt_targets",
+        "minecraft:can_breathe_under_water",
+        "minecraft:not_scary_for_pufferfish",
+        "minecraft:sensitive_to_impaling"
+      ]
+    },
+    "minecraft:cod": {
+      "category": "water_ambient",
+      "tags": [
+        "minecraft:aquatic",
+        "minecraft:axolotl_hunt_targets",
+        "minecraft:can_breathe_under_water",
+        "minecraft:not_scary_for_pufferfish",
+        "minecraft:sensitive_to_impaling"
+      ]
+    },
+    "minecraft:item": {
+      "category": "misc",
+      "tags": []
+    },
+    "minecraft:experience_orb": {
+      "category": "misc",
+      "tags": []
+    },
+    "minecraft:arrow": {
+      "category": "misc",
+      "tags": [
+        "minecraft:arrows",
+        "minecraft:impact_projectiles"
+      ]
+    },
+    "minecraft:armor_stand": {
+      "category": "misc",
+      "tags": [
+        "minecraft:can_breathe_under_water"
+      ]
+    },
+    "minecraft:item_frame": {
+      "category": "misc",
+      "tags": []
+    },
+    "minecraft:player": {
+      "category": "misc",
+      "tags": []
+    },
+    "minecraft:chest_minecart": {
+      "category": "misc",
+      "tags": [
+        "c:minecarts"
+      ]
+    }
+  },
+  "blocks": {
+    "minecraft:hopper": {
+      "blockEntity": true,
+      "tags": [
+        "minecraft:mineable/pickaxe"
+      ]
+    },
+    "minecraft:chest": {
+      "blockEntity": true,
+      "tags": [
+        "c:chests",
+        "c:chests/wooden",
+        "minecraft:features_cannot_replace",
+        "minecraft:guarded_by_piglins",
+        "minecraft:lava_pool_stone_cannot_replace",
+        "minecraft:mineable/axe"
+      ]
+    },
+    "minecraft:spawner": {
+      "blockEntity": true,
+      "tags": [
+        "minecraft:features_cannot_replace",
+        "minecraft:lava_pool_stone_cannot_replace",
+        "minecraft:mineable/pickaxe"
+      ]
+    },
+    "minecraft:white_bed": {
+      "blockEntity": true,
+      "tags": [
+        "c:dyed",
+        "c:dyed/white",
+        "minecraft:beds"
+      ]
+    },
+    "minecraft:red_bed": {
+      "blockEntity": true,
+      "tags": [
+        "c:dyed",
+        "c:dyed/red",
+        "minecraft:beds"
+      ]
+    },
+    "minecraft:stone": {
+      "blockEntity": false,
+      "tags": [
+        "c:ore_bearing_ground/stone",
+        "c:stones",
+        "minecraft:azalea_root_replaceable",
+        "minecraft:base_stone_overworld",
+        "minecraft:dripstone_replaceable_blocks",
+        "minecraft:goats_spawnable_on",
+        "minecraft:lush_ground_replaceable",
+        "minecraft:mineable/pickaxe",
+        "minecraft:moss_replaceable",
+        "minecraft:nether_carver_replaceables",
+        "minecraft:overworld_carver_replaceables",
+        "minecraft:sculk_replaceable",
+        "minecraft:sculk_replaceable_world_gen",
+        "minecraft:snaps_goat_horn",
+        "minecraft:stone_ore_replaceables"
+      ]
+    },
+    "minecraft:glass": {
+      "blockEntity": false,
+      "tags": [
+        "c:glass_blocks",
+        "c:glass_blocks/cheap",
+        "c:glass_blocks/colorless",
+        "minecraft:impermeable"
+      ]
+    },
+    "minecraft:furnace": {
+      "blockEntity": true,
+      "tags": [
+        "c:player_workstations/furnaces",
+        "minecraft:mineable/pickaxe"
+      ]
+    },
+    "minecraft:oak_sign": {
+      "blockEntity": true,
+      "tags": [
+        "minecraft:all_signs",
+        "minecraft:mineable/axe",
+        "minecraft:signs",
+        "minecraft:standing_signs",
+        "minecraft:wall_post_override"
+      ]
+    },
+    "minecraft:oak_door": {
+      "blockEntity": false,
+      "tags": [
+        "minecraft:doors",
+        "minecraft:mineable/axe",
+        "minecraft:mob_interactable_doors",
+        "minecraft:wooden_doors"
+      ]
+    }
+  }
+}

@@ -21,6 +21,8 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 | Package | Where | Holds |
 |---|---|---|
 | `fr.palawi.chunkquota.core` | `core/` | logic with no Minecraft class: today the mod identity and its log and command lines |
+| `fr.palawi.chunkquota.core.config` | `core/` | the small JSON reader and writer of the config file, copied from the maintainer's mod Chunk Pruner |
+| `fr.palawi.chunkquota.core.rules` | `core/` | rules read from the config, their matching and its cache, the exemption model |
 | `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
 | `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins, listed in `chunkquota.mixins.json` |
 | `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint |
@@ -45,11 +47,17 @@ Checked by the hook spike on NeoForge 1.21.1 (2026-12-08): with `-Dchunkquota.ho
 
 Facts seen in the spike: `/give` adds an item entity and discards it at once; players also reach the entity add and removal hooks (the counting skips them, `RULE-02`). On NeoForge, players join through `addEntityWithoutEvent`, which does not pass through `addEntity`.
 
+## Rules
+
+`RuleSet.read` turns the parsed `rules` list into `Rule` records; a rule's index in the list is its index everywhere else (tallies, incidents). A target is an id or a tag with its namespace, or a plain word naming a group of the rule's kind: a mob category for entity rules, `block_entities` for block rules. The band gives what the game knows about a block state or an entity type through `TargetFacts` (id, tag membership, group). `RuleMatcher` keeps, per block state or entity type, the indexes of the rules it matches, in a fastutil identity map; it is cleared on a datapack reload, and a config reload builds a new one. A rule's dimensions are checked by the caller, so one cache serves every dimension. `Exemption` gives the first `RULE-02` reason an entity is left out; the band passes the facts and asks again at each recount and before each removal.
+
+The matching tests run on `core/src/test/resources/target-facts-1.21.1-neoforge.json`: real ids, tags (nested tags resolved), mob categories and block entity holders of a few types, taken from the NeoForge 21.1.268 sources and data.
+
 ## Planned components
 
 The SPEC requirements map to these parts, added as they are implemented:
 
-- Core: rule model and matching (`RULE`), per-chunk tallies keyed by packed chunk longs in fastutil maps (`CNT`), incidents and their hysteresis (`INC`, `ALR-02`), alert cooldown and server-wide cap (`ALR-03`), the alert message model, and the config reader (`CFG`).
+- Core: per-chunk tallies keyed by packed chunk longs in fastutil maps (`CNT`), incidents and their hysteresis (`INC`, `ALR-02`), alert cooldown and server-wide cap (`ALR-03`), the alert message model, and the config reader (`CFG`).
 - Bands: the counting fed by the game hooks above; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
 
 ## Performance and measurements
