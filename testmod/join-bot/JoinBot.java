@@ -21,12 +21,13 @@ import java.util.zip.Inflater;
 /**
  * Dev-only headless client for the smoke tests: logs in to an offline-mode server as a vanilla
  * client, joins the world, answers keep-alives and teleports, reports its position after each
- * teleport and then every second, prints the system messages it receives, and reports how the join
- * ended. It never ships in a mod JAR.
- * Packet ids and layouts come from each version's decompiled sources and data reports (see the
- * profiles below).
+ * teleport and then every second, prints the system messages it receives, uses its held item when
+ * a system message asks for it, and reports how the join ended. It never ships in a mod JAR.
+ * Packet ids and layouts come from each version's decompiled sources and data reports (see
+ * {@link JoinBotProfile}).
  *
- * <p>Run with any JDK 17 or later: {@code java JoinBot.java --port 25566 --protocol 763 --name Bot}.
+ * <p>Build and run with any JDK 17 or later: {@code javac -d out *.java}, then
+ * {@code java -cp out JoinBot --port 25566 --protocol 763 --name Bot}.
  * Exit codes: 0 joined and stayed, 2 usage error, 3 disconnected by the server, 4 network error
  * or timeout.
  */
@@ -36,6 +37,7 @@ public final class JoinBot {
     private static final int EXIT_DISCONNECTED = 3;
     private static final int EXIT_ERROR = 4;
     private static final int MAX_PACKET = 8 * 1024 * 1024;
+    private static final String USE_ITEM_REQUEST = "joinbot:use-item-below";
 
     private enum Phase {
         LOGIN,
@@ -43,145 +45,7 @@ public final class JoinBot {
         PLAY
     }
 
-    /**
-     * Packet ids of one protocol version, by name: incoming ids, then outgoing ones ending in
-     * {@code Out}. A packet that does not exist in that version has no entry.
-     */
-    private record Profile(
-            String minecraft,
-            int protocol,
-            boolean configurationPhase,
-            boolean helloHasOptionalUuid,
-            boolean particleStatusInClientInfo,
-            boolean teleportIdFirst,
-            Map<String, Integer> ids) {
-        int id(String packet) {
-            return ids.getOrDefault(packet, -1);
-        }
-    }
-
-    // 1.20.1 (protocol 763): ids are the registration order in ConnectionProtocol.
-    private static final Profile MC_1_20_1 = new Profile(
-            "1.20.1",
-            763,
-            false,
-            true,
-            false,
-            false,
-            Map.ofEntries(
-                    Map.entry("loginDisconnect", 0),
-                    Map.entry("loginSuccess", 2),
-                    Map.entry("loginCompression", 3),
-                    Map.entry("loginCustomQuery", 4),
-                    Map.entry("loginCustomQueryAnswer", 2),
-                    Map.entry("playDisconnect", 26),
-                    Map.entry("playKeepAlive", 35),
-                    Map.entry("playLogin", 40),
-                    Map.entry("playPing", 50),
-                    Map.entry("playPlayerPosition", 60),
-                    Map.entry("playSystemChat", 100),
-                    Map.entry("playAcceptTeleportationOut", 0),
-                    Map.entry("playClientInformationOut", 8),
-                    Map.entry("playKeepAliveOut", 18),
-                    Map.entry("playMovePlayerPosRotOut", 21),
-                    Map.entry("playPongOut", 32)));
-
-    // 1.21.1 (protocol 767) and 26.3 (protocol 777): ids from the server's generated packets.json report.
-    private static final Profile MC_1_21_1 = new Profile(
-            "1.21.1",
-            767,
-            true,
-            false,
-            false,
-            false,
-            Map.ofEntries(
-                    Map.entry("loginDisconnect", 0),
-                    Map.entry("loginSuccess", 2),
-                    Map.entry("loginCompression", 3),
-                    Map.entry("loginCustomQuery", 4),
-                    Map.entry("loginCookieRequest", 5),
-                    Map.entry("loginAcknowledged", 3),
-                    Map.entry("loginCustomQueryAnswer", 2),
-                    Map.entry("loginCookieResponse", 4),
-                    Map.entry("cfgCookieRequest", 0),
-                    Map.entry("cfgDisconnect", 2),
-                    Map.entry("cfgFinish", 3),
-                    Map.entry("cfgKeepAlive", 4),
-                    Map.entry("cfgPing", 5),
-                    Map.entry("cfgSelectKnownPacks", 14),
-                    Map.entry("cfgClientInformationOut", 0),
-                    Map.entry("cfgCookieResponseOut", 1),
-                    Map.entry("cfgFinishOut", 3),
-                    Map.entry("cfgKeepAliveOut", 4),
-                    Map.entry("cfgPongOut", 5),
-                    Map.entry("cfgSelectKnownPacksOut", 7),
-                    Map.entry("playChunkBatchFinished", 12),
-                    Map.entry("playDisconnect", 29),
-                    Map.entry("playKeepAlive", 38),
-                    Map.entry("playLogin", 43),
-                    Map.entry("playPing", 53),
-                    Map.entry("playPlayerPosition", 64),
-                    Map.entry("playStartConfiguration", 105),
-                    Map.entry("playSystemChat", 108),
-                    Map.entry("playAcceptTeleportationOut", 0),
-                    Map.entry("playChunkBatchReceivedOut", 8),
-                    Map.entry("playClientInformationOut", 10),
-                    Map.entry("playConfigurationAcknowledgedOut", 12),
-                    Map.entry("playKeepAliveOut", 24),
-                    Map.entry("playMovePlayerPosRotOut", 27),
-                    Map.entry("playPongOut", 39)));
-
-    private static final Profile MC_26_3 = new Profile(
-            "26.3",
-            777,
-            true,
-            false,
-            true,
-            true,
-            Map.ofEntries(
-                    Map.entry("loginDisconnect", 0),
-                    Map.entry("loginSuccess", 2),
-                    Map.entry("loginCompression", 3),
-                    Map.entry("loginCustomQuery", 4),
-                    Map.entry("loginCookieRequest", 5),
-                    Map.entry("loginAcknowledged", 3),
-                    Map.entry("loginCustomQueryAnswer", 2),
-                    Map.entry("loginCookieResponse", 4),
-                    Map.entry("cfgCookieRequest", 0),
-                    Map.entry("cfgDisconnect", 2),
-                    Map.entry("cfgFinish", 3),
-                    Map.entry("cfgKeepAlive", 4),
-                    Map.entry("cfgPing", 5),
-                    Map.entry("cfgSelectKnownPacks", 15),
-                    Map.entry("cfgCodeOfConduct", 20),
-                    Map.entry("cfgClientInformationOut", 0),
-                    Map.entry("cfgCookieResponseOut", 1),
-                    Map.entry("cfgFinishOut", 3),
-                    Map.entry("cfgKeepAliveOut", 4),
-                    Map.entry("cfgPongOut", 5),
-                    Map.entry("cfgSelectKnownPacksOut", 7),
-                    Map.entry("cfgAcceptCodeOfConductOut", 9),
-                    Map.entry("playChunkBatchFinished", 11),
-                    Map.entry("playDisconnect", 32),
-                    Map.entry("playKeepAlive", 45),
-                    Map.entry("playLogin", 50),
-                    Map.entry("playPing", 62),
-                    Map.entry("playPlayerPosition", 73),
-                    Map.entry("playStartConfiguration", 120),
-                    Map.entry("playSystemChat", 124),
-                    Map.entry("playAcceptTeleportationOut", 0),
-                    Map.entry("playChunkBatchReceivedOut", 11),
-                    Map.entry("playClientInformationOut", 14),
-                    Map.entry("playClientTickEndOut", 13),
-                    Map.entry("playConfigurationAcknowledgedOut", 16),
-                    Map.entry("playKeepAliveOut", 28),
-                    Map.entry("playMovePlayerPosRotOut", 31),
-                    Map.entry("playPlayerLoadedOut", 44),
-                    Map.entry("playPongOut", 45)));
-
-    private static final List<Profile> PROFILES = List.of(MC_1_20_1, MC_1_21_1, MC_26_3);
-
-    private final Profile profile;
+    private final JoinBotProfile profile;
     private final String host;
     private final int port;
     private final String name;
@@ -202,8 +66,10 @@ public final class JoinBot {
     private double z;
     private float yRot;
     private float xRot;
+    private int useSequence;
 
-    private JoinBot(Profile profile, String host, int port, String name, int viewDistance, long stay, long timeout) {
+    private JoinBot(
+            JoinBotProfile profile, String host, int port, String name, int viewDistance, long stay, long timeout) {
         this.profile = profile;
         this.host = host;
         this.port = port;
@@ -223,8 +89,8 @@ public final class JoinBot {
             }
             options.put(args[i].substring(2), args[++i]);
         }
-        Profile profile = null;
-        for (Profile candidate : PROFILES) {
+        JoinBotProfile profile = null;
+        for (JoinBotProfile candidate : JoinBotProfile.ALL) {
             if (String.valueOf(candidate.protocol()).equals(options.get("protocol"))) {
                 profile = candidate;
             }
@@ -418,7 +284,11 @@ public final class JoinBot {
         } else if (id == profile.id("playSystemChat")) {
             // A vanilla client fails to decode a component it does not know; this one prints the
             // component as received, so the smoke test can check the text of the mod's messages.
-            log("chat: " + (profile.configurationPhase() ? readComponent(packet) : readString(packet)));
+            String text = profile.configurationPhase() ? readComponent(packet) : readString(packet);
+            log("chat: " + text);
+            if (text.contains(USE_ITEM_REQUEST)) {
+                useItemBelow();
+            }
         } else if (id == profile.id("playChunkBatchFinished")) {
             send(new Buf(profile.id("playChunkBatchReceivedOut")).f32(64.0f));
         } else if (id == profile.id("playStartConfiguration")) {
@@ -480,6 +350,34 @@ public final class JoinBot {
         if (!profile.teleportIdFirst()) {
             reportPosition();
         }
+    }
+
+    /**
+     * Uses the item in the main hand on the top face of the block under the client, as a right
+     * click does. The smoke test gives the item, then asks for the use with a system message.
+     */
+    private void useItemBelow() throws IOException {
+        int packetId = profile.id("playUseItemOnOut");
+        if (packetId < 0 || !positionKnown) {
+            log("cannot use an item now (Minecraft " + profile.minecraft() + ", position known " + positionKnown + ")");
+            return;
+        }
+        int bx = (int) Math.floor(x);
+        int by = (int) Math.floor(y) - 1;
+        int bz = (int) Math.floor(z);
+        // BlockPos.asLong: 26 bits of x, 26 bits of z, 12 bits of y.
+        long pos = ((long) (bx & 0x3FFFFFF) << 38) | ((long) (bz & 0x3FFFFFF) << 12) | (by & 0xFFF);
+        // Main hand, face up (Direction ordinal 1), hit at the middle of the face, not inside.
+        send(new Buf(packetId)
+                .varInt(0)
+                .i64(pos)
+                .varInt(1)
+                .f32(0.5f)
+                .f32(1.0f)
+                .f32(0.5f)
+                .bool(false)
+                .varInt(++useSequence));
+        log("used the held item on " + bx + " " + by + " " + bz);
     }
 
     /**
