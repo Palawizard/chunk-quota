@@ -139,6 +139,21 @@ class IncidentRegistryTest {
     }
 
     @Test
+    void dropsByOpeningOrderNotClosingOrder() {
+        IncidentRegistry small = new IncidentRegistry(rules(), 2, 0);
+        Incident older = small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 40, 0);
+        Incident newer = small.update(OVERWORLD, ChunkKeys.pack(1, 0), HOPPERS, 40, 1);
+        small.update(OVERWORLD, ChunkKeys.pack(1, 0), HOPPERS, 0, 2);
+        small.tick(2, i -> {});
+        small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 0, 3);
+        small.tick(3, i -> {});
+        assertFalse(older.open());
+        assertFalse(newer.open());
+        Incident third = small.update(OVERWORLD, ChunkKeys.pack(2, 0), HOPPERS, 40, 4);
+        assertEquals(List.of(third, newer), small.newestFirst());
+    }
+
+    @Test
     void neverDropsAnOpenIncident() {
         IncidentRegistry small = new IncidentRegistry(rules(), 2, 0);
         Incident a = small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 40, 0);
