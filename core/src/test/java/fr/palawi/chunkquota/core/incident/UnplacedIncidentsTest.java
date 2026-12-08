@@ -1,6 +1,7 @@
 package fr.palawi.chunkquota.core.incident;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.palawi.chunkquota.core.count.ChunkKeys;
@@ -42,6 +43,6 @@ class UnplacedIncidentsTest {
         registry.tick(21, incident -> {});
         unplaced.dropClosed();
         assertEquals(List.of(stillOpen), unplaced.takeAll());
-        assertEquals(false, closed.open());
+        assertFalse(closed.open());
     }
 }

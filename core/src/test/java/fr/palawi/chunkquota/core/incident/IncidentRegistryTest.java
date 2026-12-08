@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.palawi.chunkquota.core.config.Json;
+import fr.palawi.chunkquota.core.config.JsonException;
 import fr.palawi.chunkquota.core.count.ChunkKeys;
 import fr.palawi.chunkquota.core.rules.RuleSet;
 import java.util.ArrayList;
@@ -32,6 +33,13 @@ class IncidentRegistryTest {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static RuleSet rulesWithHopperLimit(int limit) throws JsonException {
+        return RuleSet.read(Json.parse("""
+                [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": %d},
+                 {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 30}]
+                """.formatted(limit)), "rules");
     }
 
     private final IncidentRegistry registry = new IncidentRegistry(rules(), 200, CLOSE_AFTER);
@@ -285,7 +293,7 @@ class IncidentRegistryTest {
     }
 
     @Test
-    void aReloadStartsOrStopsTheCloseCountdownAgainstTheNewLimit() {
+    void aReloadStartsOrStopsTheCloseCountdownAgainstTheNewLimit() throws JsonException {
         Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
         registry.update(OVERWORLD, CHUNK, HOPPERS, 30, 100);
         RuleSet lower = rulesWithHopperLimit(20);
@@ -298,17 +306,6 @@ class IncidentRegistryTest {
         assertTrue(hoppers.open());
         raised.tick(210, closed::add);
         assertFalse(hoppers.open(), "30 is under the new limit of 40 since the reload");
-    }
-
-    private static RuleSet rulesWithHopperLimit(int limit) {
-        try {
-            return RuleSet.read(Json.parse("""
-                    [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": %d},
-                     {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 30}]
-                    """.formatted(limit)), "rules");
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     @Test
