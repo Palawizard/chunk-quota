@@ -78,6 +78,11 @@ public final class DimensionCounts<B, E> {
         return applies[rule];
     }
 
+    /** A palette aggregation for one chunk of this dimension (CNT-01), for {@link #chunkLoaded}. */
+    public PaletteCounts<B> paletteCounts() {
+        return new PaletteCounts<>(counter.blockMatcher, counter.rules.size());
+    }
+
     /** The rules a block state counts for here; the array is shared, not to be changed. */
     public int[] blockRules(B state) {
         return ignored ? NONE : narrow(counter.blockMatcher.rulesFor(state));

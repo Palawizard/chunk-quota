@@ -1,6 +1,7 @@
 package fr.palawi.chunkquota.mixin;
 
 import fr.palawi.chunkquota.mc.HookTrace;
+import fr.palawi.chunkquota.mc.QuotaServer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
@@ -24,10 +25,15 @@ abstract class LevelChunkMixin {
             at = @At("RETURN"))
     private void chunkquota$blockChanged(
             BlockPos pos, BlockState state, boolean moved, CallbackInfoReturnable<BlockState> cir) {
-        LevelChunk chunk = (LevelChunk) (Object) this;
-        if (HookTrace.enabled() && cir.getReturnValue() != null && chunk.getLevel() instanceof ServerLevel) {
-            HookTrace.reached("block-change", cir.getReturnValue() + " to " + state + " at " + pos.toShortString());
+        BlockState old = cir.getReturnValue();
+        if (old == null) {
+            return;
         }
+        LevelChunk chunk = (LevelChunk) (Object) this;
+        if (HookTrace.enabled() && chunk.getLevel() instanceof ServerLevel) {
+            HookTrace.reached("block-change", old + " to " + state + " at " + pos.toShortString());
+        }
+        QuotaServer.blockChanged(chunk, pos, old, state);
     }
 
     @Inject(method = "setLoaded", at = @At("TAIL"))
@@ -36,6 +42,11 @@ abstract class LevelChunkMixin {
         if (HookTrace.enabled() && chunk.getLevel() instanceof ServerLevel) {
             HookTrace.reached(
                     loaded ? "chunk-load" : "chunk-unload", chunk.getPos().toString());
+        }
+        if (loaded) {
+            QuotaServer.chunkLoaded(chunk);
+        } else {
+            QuotaServer.chunkUnloaded(chunk);
         }
     }
 }

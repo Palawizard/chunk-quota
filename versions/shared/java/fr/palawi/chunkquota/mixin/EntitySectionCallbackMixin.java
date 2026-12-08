@@ -1,6 +1,7 @@
 package fr.palawi.chunkquota.mixin;
 
 import fr.palawi.chunkquota.mc.HookTrace;
+import fr.palawi.chunkquota.mc.QuotaServer;
 import java.util.Locale;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
@@ -39,9 +40,14 @@ abstract class EntitySectionCallbackMixin {
     @Inject(method = "onMove", at = @At("RETURN"))
     private void chunkquota$afterMove(CallbackInfo ci) {
         long before = chunkquota$sectionBeforeMove;
-        if (HookTrace.enabled()
-                && (SectionPos.x(before) != SectionPos.x(currentSectionKey)
-                        || SectionPos.z(before) != SectionPos.z(currentSectionKey))) {
+        if (SectionPos.x(before) == SectionPos.x(currentSectionKey)
+                && SectionPos.z(before) == SectionPos.z(currentSectionKey)) {
+            return;
+        }
+        if (entity instanceof Entity real) {
+            QuotaServer.entityMoved(real, currentSectionKey);
+        }
+        if (HookTrace.enabled()) {
             HookTrace.reached(
                     "entity-chunk-change",
                     chunkquota$describe() + " from chunk " + SectionPos.x(before) + " " + SectionPos.z(before) + " to "
@@ -53,6 +59,9 @@ abstract class EntitySectionCallbackMixin {
     private void chunkquota$removed(Entity.RemovalReason reason, CallbackInfo ci) {
         if (HookTrace.enabled()) {
             HookTrace.reached("entity-remove:" + reason.name().toLowerCase(Locale.ROOT), chunkquota$describe());
+        }
+        if (entity instanceof Entity real) {
+            QuotaServer.entityRemoved(real, reason);
         }
     }
 
