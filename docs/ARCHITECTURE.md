@@ -24,17 +24,19 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 | `fr.palawi.chunkquota.core` | `core/` | logic with no Minecraft class: today the mod identity and its log and command lines |
 | `fr.palawi.chunkquota.core.config` | `core/` | the config file and its small JSON reader and writer, copied from the maintainer's mod Chunk Pruner |
 | `fr.palawi.chunkquota.core.rules` | `core/` | rules read from the config, their matching and its cache, the exemption model |
-| `fr.palawi.chunkquota.core.count` | `core/` | chunk keys, tallies per chunk and rule, palette count aggregation, recount schedule |
+| `fr.palawi.chunkquota.core.count` | `core/` | chunk keys, tallies per chunk and rule, the counts of each dimension and the incidents they feed, palette count aggregation, recount schedule |
 | `fr.palawi.chunkquota.core.incident` | `core/` | incidents and their registry |
 | `fr.palawi.chunkquota.core.alert` | `core/` | the alert line model, its texts, and the cooldown and server-wide cap |
 | `fr.palawi.chunkquota.core.action` | `core/` | the removal order and the action caps |
-| `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
-| `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins, listed in `chunkquota.mixins.json` |
+| `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the server run's state and its counting (`QuotaServer`, `ChunkScan`), the target facts of blocks and entity types, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
+| `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins and accessor mixins, listed in `chunkquota.mixins.json` |
 | `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint |
 
 ## Startup and command
 
-The loader builds the entrypoint (`ChunkQuotaNeoForge`), which passes the mod version to `ChunkQuotaMod` and logs `[chunkquota] loaded on <loader>, band <band>`. `CommandsMixin` injects at the end of the `Commands` constructor and registers `/chunkquota` on the dispatcher, the same way on every loader.
+The loader builds the entrypoint (`ChunkQuotaNeoForge`), which passes the mod version and the loader's config folder to `ChunkQuotaMod` and logs `[chunkquota] loaded on <loader>, band <band>`. `CommandsMixin` injects at the end of the `Commands` constructor and registers `/chunkquota` on the dispatcher, the same way on every loader.
+
+`MinecraftServerMixin` makes the server run's state, `QuotaServer`, at the head of `MinecraftServer.loadLevel`, before any level loads a chunk: it reads the config with `Config.startup` (an error, a write failure of the defaults included, is logged and the defaults are used), builds the matchers, the incident registry and the recount schedule, ticks them at the head of `tickServer`, and drops them at the end of `stopServer`. `ReloadableServerResourcesMixin` clears the matcher caches after `updateRegistryTags`, which a datapack reload runs. The hooks call `QuotaServer` only on the server thread; a change made from another thread is fixed by the next recount.
 
 ## Game hooks
 
@@ -64,6 +66,16 @@ The matching tests run on `core/src/test/resources/target-facts-1.21.1-neoforge.
 
 The aggregation test runs on `core/src/test/resources/chunk-251-251-1.21.1.json`: the palette states and counts of every section of one chunk of the smoke test world, read from its region file.
 
+`ChunkCounter` holds a `DimensionCounts` per dimension, which narrows the matcher's rule indexes to the rules that apply there (`Rule.appliesIn`; none in a dimension of `dimensions.ignored`) and gives each new count to the incident registry. In the band, `QuotaServer` keeps the `DimensionCounts` of each level and feeds it from the game hooks:
+
+- chunk load (`LevelChunk.setLoaded(true)`): block counts from `PalettedContainer.count` on each section whose palette may hold a matching state (`LevelChunkSection.maybeHas`); the registry hears of the load first;
+- block change: the rules of the old and new states, and nothing more when both match the same rules (two cache lookups for most changes);
+- entity add, chunk change and removal: each entity keeps, in a field added by `EntityMixin`, the rules and the chunk it was counted for, so its move or removal takes back exactly what its add gave, even after it was named or tamed. Exempt entities (`RULE-02`) are not counted.
+
+Entities unload apart from their chunk: a chunk at the edge of the loaded area keeps its blocks and saves its entities. An entity that unloads therefore leaves the counts without telling the incidents, and a chunk load gives the incidents its block counts only, so an entity incident keeps the count measured while its entities were there and cannot close because they were saved. On NeoForge, entities added through `addEntityWithoutEvent` (players, and mods that skip the join event) are not seen at their add; the recount counts them.
+
+The recount (`RecountSchedule`) goes over the loaded chunks of every level: blocks from the palettes again, and, when the chunk's entities are loaded (`ServerLevel.areEntitiesLoaded`), every entity of its entity sections, read through accessor mixins, with its exemption checked again and its field set again. A chunk whose counts differed is logged at debug level, then one line at the end of each pass. An incident opened at a chunk load or a recount gets the first block of its rule in the chunk, lowest section first, or the first entity counted for it (`CNT-04`); every opened and closed incident is logged with the console lines of `AlertMessages`.
+
 ## Incidents and alerts
 
 `IncidentRegistry` keeps the incidents of the server run. The band gives it each new count of a rule in a chunk (on change, at chunk load for every rule, at recount); the first count over the limit opens an incident, which the band completes with its main position. The open incidents are found by dimension, then by chunk key in a fastutil map, then by rule index, so a count at or under the limit with no open incident costs two lookups. An incident's close countdown starts when its count is at or under the limit, stops when it goes over again or when its chunk unloads, and closes the incident after `incidents.closeAfterSeconds`. From the unload until the band reports the chunk loaded again, the counts of its open incidents are ignored, so the entities leaving with the unload cannot close them. Past `incidents.keep` incidents, the oldest closed ones are dropped; an open incident is never dropped, since it still has to close and log its close.
@@ -82,7 +94,7 @@ The aggregation test runs on `core/src/test/resources/chunk-251-251-1.21.1.json`
 
 The SPEC requirements map to these parts, added as they are implemented:
 
-- Bands: the counting fed by the game hooks above; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
+- Bands: staff alerts and commands; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
 
 ## Performance and measurements
 
