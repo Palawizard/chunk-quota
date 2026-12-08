@@ -92,7 +92,7 @@ In the band, `QuotaServer` logs each incident when it opens and closes, then han
 
 ## Commands
 
-`QuotaCommands` registers `/chunkquota` and its subcommands. The root needs one of the command nodes and answers the mod version; each subcommand needs its own node, asked through the loader's `PermissionCheck` for a player and through the node's op level for the console, RCON or a command block. A source that is another entity (`/execute as @e[type=cow]`) gets no subcommand: it would carry the op level of whoever ran it past a permission mod that refused them the node. The text of every answer is built in the core by `CommandLines`, as `AlertLine`s, so it is tested without a server.
+`QuotaCommands` registers `/chunkquota` and its subcommands. The root needs one of the command nodes and answers the mod version; each subcommand needs its own node, asked through the loader's `PermissionCheck` for a player and through the node's op level for any other source (console, RCON, command block, command block minecart). Brigadier checks a node against the source the command started from, so `/execute as @e[type=cow] run chunkquota ...` is still decided by the player who typed it. The text of every answer is built in the core by `CommandLines`, as `AlertLine`s, so it is tested without a server.
 
 - `status`: mod version, whether the config file was read at startup or the defaults are in use and why, rule count, loaded chunks counted, open and kept incidents.
 - `list [page]`: the kept incidents, newest first, 10 per page, each with its copyable position and a teleport button.

@@ -32,8 +32,7 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * {@code /chunkquota} (CMD-01 to CMD-03). The root answers the mod version to whoever holds one of
  * the command nodes; each subcommand needs its own node (PERM-01): a player is asked through the
- * loader's check, the console, RCON and command blocks through the node's op level. Another entity
- * ({@code /execute as @e}) gets none, so it cannot carry an op level a permission mod refused.
+ * loader's check, any other source through the node's op level.
  */
 public final class QuotaCommands {
     private QuotaCommands() {}
@@ -75,7 +74,7 @@ public final class QuotaCommands {
         if (player != null) {
             return ChunkQuotaMod.permissions().has(player, permission);
         }
-        return source.getEntity() == null && Game.allowed(source, permission.opLevel());
+        return Game.allowed(source, permission.opLevel());
     }
 
     private static boolean anyCommand(CommandSourceStack source) {
