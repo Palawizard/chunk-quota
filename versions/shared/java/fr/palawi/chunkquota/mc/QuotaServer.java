@@ -149,8 +149,8 @@ public final class QuotaServer {
         }
         state.placeRemaining();
         QuotaServer next = new QuotaServer(state.server, loaded.config(), null, state, missing);
-        next.countEntitiesAgain();
         current = next;
+        next.countEntitiesAgain();
         int rules = loaded.config().rules().size();
         LOGGER.info("[{}] config reloaded: {} {}", ModInfo.MOD_ID, rules, rules == 1 ? "rule" : "rules");
         return null;

@@ -281,6 +281,65 @@ class DimensionCountsTest {
     }
 
     @Test
+    void anOpenEntityIncidentKeptByAReloadStaysOpenOnceItsEntitiesAreCountedAgain() throws JsonException {
+        Incident incident = openCowIncident();
+        Reloaded reloaded = reloadCows("minecraft:cow");
+        reloaded.dimension().entitiesCounted(CHUNK, new int[] {3, 0}, 2);
+        reloaded.incidents().tick(2 + CLOSE_AFTER, closed -> fail("closed at 3/2"));
+        assertTrue(incident.open());
+        assertEquals(0, incident.rule());
+        assertEquals(3, incident.count());
+        assertEquals(List.of(), reloaded.opened());
+    }
+
+    @Test
+    void anOpenEntityIncidentFollowsTheEntitiesCountedAgainWhenAReloadChangesItsTargets() throws JsonException {
+        Incident incident = openCowIncident();
+        Reloaded reloaded = reloadCows("minecraft:pig");
+        reloaded.dimension().entitiesCounted(CHUNK, new int[] {0, 0}, 2);
+        assertEquals(0, incident.count());
+        List<Incident> closed = new ArrayList<>();
+        reloaded.incidents().tick(2 + CLOSE_AFTER, closed::add);
+        assertEquals(List.of(incident), closed);
+        assertFalse(incident.open());
+        assertEquals(List.of(), reloaded.opened());
+    }
+
+    private Incident openCowIncident() {
+        overworld.chunkLoaded(CHUNK, counts(0, 0, 0, 0), 0);
+        for (int i = 0; i < 3; i++) {
+            overworld.entityAdded(CHUNK, cow(), i, 70, 0, 0);
+        }
+        assertEquals(1, opened.size());
+        return opened.get(0);
+    }
+
+    private record Reloaded(
+            DimensionCounts<GameFacts.Type, GameFacts.Type> dimension,
+            IncidentRegistry incidents,
+            List<Incident> opened) {}
+
+    /** Reloads at tick 1 to a cows rule first, limit 2, on the given target, then hoppers. */
+    private Reloaded reloadCows(String target) throws JsonException {
+        RuleSet next = RuleSet.read(Json.parse("""
+                        [
+                          {"name": "cows", "kind": "entities", "targets": ["%s"], "limit": 2},
+                          {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 9}
+                        ]
+                        """.formatted(target)), "rules");
+        IncidentRegistry nextIncidents = incidents.reloaded(next, List.of(), 200, CLOSE_AFTER, 1, closed -> {});
+        List<Incident> openedAfter = new ArrayList<>();
+        ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = counter.reloaded(
+                next,
+                next.matcher(RuleKind.BLOCKS, facts),
+                next.matcher(RuleKind.ENTITIES, facts),
+                nextIncidents,
+                List.of(),
+                openedAfter::add);
+        return new Reloaded(reloaded.dimension(OVERWORLD), nextIncidents, openedAfter);
+    }
+
+    @Test
     void aReloadDropsTheCountsOfARuleThatNoLongerAppliesInTheDimension() throws JsonException {
         overworld.chunkLoaded(CHUNK, counts(2, 0, 2, 0), 0);
         RuleSet nether = RuleSet.read(Json.parse("""
