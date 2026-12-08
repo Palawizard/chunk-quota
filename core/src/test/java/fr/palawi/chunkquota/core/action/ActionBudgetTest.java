@@ -1,0 +1,44 @@
+package fr.palawi.chunkquota.core.action;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import org.junit.jupiter.api.Test;
+
+class ActionBudgetTest {
+    @Test
+    void capsEachKindPerPass() {
+        ActionBudget budget = new ActionBudget(50, 16, 1000);
+        assertEquals(30, budget.takeEntities(0, 30));
+        assertEquals(20, budget.takeEntities(0, 30));
+        assertEquals(0, budget.takeEntities(0, 1));
+        assertEquals(16, budget.takeBlocks(0, 40));
+        budget.startPass();
+        assertEquals(50, budget.takeEntities(1200, 60));
+        assertEquals(8, budget.takeBlocks(1200, 8));
+    }
+
+    @Test
+    void capsActionsPerMinuteAcrossPasses() {
+        ActionBudget budget = new ActionBudget(50, 16, 20);
+        assertEquals(16, budget.takeBlocks(0, 16));
+        assertEquals(4, budget.takeEntities(0, 10));
+        budget.startPass();
+        assertEquals(0, budget.takeEntities(600, 10));
+        assertEquals(0, budget.takeBlocks(1199, 1));
+        assertEquals(16, budget.takeBlocks(1200, 16));
+        assertEquals(4, budget.takeEntities(1200, 50));
+    }
+
+    @Test
+    void grantsNothingWithZeroCaps() {
+        ActionBudget budget = new ActionBudget(0, 16, 0);
+        assertEquals(0, budget.takeEntities(0, 5));
+        assertEquals(0, budget.takeBlocks(0, 5));
+    }
+
+    @Test
+    void refusesNegativeCaps() {
+        assertThrows(IllegalArgumentException.class, () -> new ActionBudget(-1, 16, 20));
+    }
+}

@@ -26,6 +26,7 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 | `fr.palawi.chunkquota.core.count` | `core/` | chunk keys, tallies per chunk and rule, palette count aggregation, recount schedule |
 | `fr.palawi.chunkquota.core.incident` | `core/` | incidents and their registry |
 | `fr.palawi.chunkquota.core.alert` | `core/` | the alert line model, its texts, and the cooldown and server-wide cap |
+| `fr.palawi.chunkquota.core.action` | `core/` | the removal order and the action caps |
 | `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
 | `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins, listed in `chunkquota.mixins.json` |
 | `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint |
@@ -68,11 +69,15 @@ The aggregation test runs on `core/src/test/resources/chunk-251-251-1.21.1.json`
 
 `AlertMessages` builds the staff line as an `AlertLine` (parts with a colour, a click action and a hover text) that the band turns into a `Component`, and the console lines. `AlertGate` decides which lines reach staff chat: the cooldown per dimension, chunk and rule (an action line passes it), then the cap per 1200 ticks, whose overflow becomes one folded line when the window has room.
 
+## Removal
+
+`RemovalOrder` picks what a removal pass takes from a chunk over a rule's limit: the counted targets sorted (entities by UUID; blocks highest y first, then x, then z), the first `limit` kept, the rest removed, at most the number the pass may still remove. `ActionBudget` gives that number: what is left of the per-pass caps of each kind, within the removals allowed in the last 1200 ticks server-wide. Each removed block or entity is one action.
+
 ## Planned components
 
 The SPEC requirements map to these parts, added as they are implemented:
 
-- Core: the removal order and caps (`REM-01` to `REM-03`), and the config reader (`CFG`).
+- Core: the config reader (`CFG`).
 - Bands: the counting fed by the game hooks above; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
 
 ## Performance and measurements
