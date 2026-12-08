@@ -9,9 +9,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.zip.DataFormatException;
@@ -21,8 +19,11 @@ import java.util.zip.Inflater;
 /**
  * Dev-only headless client for the smoke tests: logs in to an offline-mode server as a vanilla
  * client, joins the world, answers keep-alives and teleports, reports its position after each
- * teleport and then every second, prints the system messages it receives, uses its held item when
- * a system message asks for it, and reports how the join ended. It never ships in a mod JAR.
+ * teleport and then every second, and logs what the smoke test checks: system messages and the
+ * action bar with their click and hover events ({@link JoinBotText}), entities added and removed,
+ * block and inventory slot updates ({@link JoinBotWorld}). A system message can ask it to use its
+ * held item or to run a command as this player. It reports how the join ended and never ships in
+ * a mod JAR.
  * Packet ids and layouts come from each version's decompiled sources and data reports (see
  * {@link JoinBotProfile}).
  *
@@ -38,6 +39,7 @@ public final class JoinBot {
     private static final int EXIT_ERROR = 4;
     private static final int MAX_PACKET = 8 * 1024 * 1024;
     private static final String USE_ITEM_REQUEST = "joinbot:use-item-below";
+    private static final String RUN_REQUEST = "joinbot:run ";
 
     private enum Phase {
         LOGIN,
@@ -241,7 +243,7 @@ public final class JoinBot {
 
     private Integer handleConfiguration(int id, DataInputStream packet) throws IOException {
         if (id == profile.id("cfgDisconnect")) {
-            return disconnected(readComponent(packet));
+            return disconnected(JoinBotText.read(packet).plain());
         } else if (id == profile.id("cfgKeepAlive")) {
             send(new Buf(profile.id("cfgKeepAliveOut")).i64(packet.readLong()));
         } else if (id == profile.id("cfgPing")) {
@@ -264,7 +266,8 @@ public final class JoinBot {
 
     private Integer handlePlay(int id, DataInputStream packet) throws IOException {
         if (id == profile.id("playDisconnect")) {
-            return disconnected(profile.configurationPhase() ? readComponent(packet) : readString(packet));
+            return disconnected(
+                    profile.configurationPhase() ? JoinBotText.read(packet).plain() : readString(packet));
         } else if (id == profile.id("playKeepAlive")) {
             send(new Buf(profile.id("playKeepAliveOut")).i64(packet.readLong()));
         } else if (id == profile.id("playPing")) {
@@ -282,13 +285,26 @@ public final class JoinBot {
         } else if (id == profile.id("playPlayerPosition")) {
             acceptTeleport(packet);
         } else if (id == profile.id("playSystemChat")) {
-            // A vanilla client fails to decode a component it does not know; this one prints the
-            // component as received, so the smoke test can check the text of the mod's messages.
-            String text = profile.configurationPhase() ? readComponent(packet) : readString(packet);
-            log("chat: " + text);
-            if (text.contains(USE_ITEM_REQUEST)) {
-                useItemBelow();
+            JoinBotText text =
+                    profile.configurationPhase() ? JoinBotText.read(packet) : JoinBotText.ofJson(readString(packet));
+            // The overlay flag sends the message to the action bar (Player#displayClientMessage).
+            boolean overlay = packet.readBoolean();
+            logText(overlay ? "actionbar" : "chat", text);
+            if (!overlay) {
+                handleRequest(text.plain());
             }
+        } else if (id == profile.id("playSetActionBarText")) {
+            logText("actionbar", JoinBotText.read(packet));
+        } else if (id == profile.id("playAddEntity")) {
+            log(JoinBotWorld.addEntity(packet));
+        } else if (id == profile.id("playRemoveEntities")) {
+            log(JoinBotWorld.removeEntities(packet));
+        } else if (id == profile.id("playBlockUpdate")) {
+            log(JoinBotWorld.blockUpdate(packet));
+        } else if (id == profile.id("playSectionBlocksUpdate")) {
+            JoinBotWorld.sectionBlocksUpdate(packet).forEach(JoinBot::log);
+        } else if (id == profile.id("playContainerSetSlot")) {
+            log(JoinBotWorld.containerSetSlot(packet));
         } else if (id == profile.id("playChunkBatchFinished")) {
             send(new Buf(profile.id("playChunkBatchReceivedOut")).f32(64.0f));
         } else if (id == profile.id("playStartConfiguration")) {
@@ -350,6 +366,35 @@ public final class JoinBot {
         if (!profile.teleportIdFirst()) {
             reportPosition();
         }
+    }
+
+    private static void logText(String channel, JoinBotText text) {
+        log(channel + ": " + text.plain());
+        text.clicks().forEach(click -> log(channel + " click: " + click));
+        text.hovers().forEach(hover -> log(channel + " hover: " + hover));
+    }
+
+    private void handleRequest(String text) throws IOException {
+        if (text.contains(USE_ITEM_REQUEST)) {
+            useItemBelow();
+        } else if (text.startsWith(RUN_REQUEST)) {
+            runCommand(text.substring(RUN_REQUEST.length()));
+        }
+    }
+
+    /**
+     * Runs a command as this player, as typing it in chat does: the server checks this player's
+     * permissions and sends the output to this client. Commands with signed arguments
+     * ({@code /msg}, {@code /say}) are refused by a server that enforces secure profiles.
+     */
+    private void runCommand(String command) throws IOException {
+        int packetId = profile.id("playChatCommandOut");
+        if (packetId < 0) {
+            log("cannot run a command (Minecraft " + profile.minecraft() + ")");
+            return;
+        }
+        send(new Buf(packetId).string(command));
+        log("ran /" + command);
     }
 
     /**
@@ -502,64 +547,6 @@ public final class JoinBot {
         return data;
     }
 
-    /** Text components are JSON strings before 1.20.3 and network NBT from 1.20.3. */
-    private static String readComponent(DataInputStream packet) throws IOException {
-        int type = packet.readUnsignedByte();
-        return type == 8 ? packet.readUTF() : String.valueOf(readNbt(packet, type, 0));
-    }
-
-    private static Object readNbt(DataInputStream input, int type, int depth) throws IOException {
-        if (depth > 64) {
-            throw new IOException("NBT too deep");
-        }
-        switch (type) {
-            case 1:
-                return input.readByte();
-            case 2:
-                return input.readShort();
-            case 3:
-                return input.readInt();
-            case 4:
-                return input.readLong();
-            case 5:
-                return input.readFloat();
-            case 6:
-                return input.readDouble();
-            case 7:
-                return "byte[" + skip(input, input.readInt()) + "]";
-            case 8:
-                return input.readUTF();
-            case 9: {
-                int elementType = input.readUnsignedByte();
-                int size = input.readInt();
-                List<Object> list = new ArrayList<>();
-                for (int i = 0; i < size; i++) {
-                    list.add(readNbt(input, elementType, depth + 1));
-                }
-                return list;
-            }
-            case 10: {
-                Map<String, Object> compound = new LinkedHashMap<>();
-                for (int child = input.readUnsignedByte(); child != 0; child = input.readUnsignedByte()) {
-                    String key = input.readUTF();
-                    compound.put(key, readNbt(input, child, depth + 1));
-                }
-                return compound;
-            }
-            case 11:
-                return "int[" + skip(input, input.readInt() * 4L) + "]";
-            case 12:
-                return "long[" + skip(input, input.readInt() * 8L) + "]";
-            default:
-                throw new IOException("unknown NBT type " + type);
-        }
-    }
-
-    private static long skip(DataInputStream input, long bytes) throws IOException {
-        readExactly(input, (int) bytes);
-        return bytes;
-    }
-
     private static byte[] readExactly(DataInputStream input, int length) throws IOException {
         byte[] bytes = input.readNBytes(length);
         if (bytes.length < length) {
@@ -576,7 +563,7 @@ public final class JoinBot {
         return new String(readExactly(input, length), StandardCharsets.UTF_8);
     }
 
-    private static int readVarInt(InputStream input) throws IOException {
+    static int readVarInt(InputStream input) throws IOException {
         int first = input.read();
         if (first < 0) {
             throw new EOFException();

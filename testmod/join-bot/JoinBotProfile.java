@@ -44,6 +44,8 @@ record JoinBotProfile(
                     Map.entry("playPongOut", 32)));
 
     // 1.21.1 (protocol 767) and 26.3 (protocol 777): ids from the server's generated packets.json report.
+    // The packets the smoke test observes (entities, blocks, slots, action bar, commands) are only
+    // listed for 1.21.1, the band of the first release.
     static final JoinBotProfile MC_1_21_1 = new JoinBotProfile(
             "1.21.1",
             767,
@@ -66,6 +68,13 @@ record JoinBotProfile(
                     Map.entry("cfgKeepAlive", 4),
                     Map.entry("cfgPing", 5),
                     Map.entry("cfgSelectKnownPacks", 14),
+                    Map.entry("playAddEntity", 1),
+                    Map.entry("playBlockUpdate", 9),
+                    Map.entry("playContainerSetSlot", 21),
+                    Map.entry("playRemoveEntities", 66),
+                    Map.entry("playSectionBlocksUpdate", 73),
+                    Map.entry("playSetActionBarText", 76),
+                    Map.entry("playChatCommandOut", 4),
                     Map.entry("cfgClientInformationOut", 0),
                     Map.entry("cfgCookieResponseOut", 1),
                     Map.entry("cfgFinishOut", 3),
