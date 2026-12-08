@@ -28,7 +28,7 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 | `fr.palawi.chunkquota.core.incident` | `core/` | incidents and their registry |
 | `fr.palawi.chunkquota.core.alert` | `core/` | the alert line model, its texts, and the cooldown and server-wide cap |
 | `fr.palawi.chunkquota.core.action` | `core/` | the removal order and the action caps |
-| `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the server run's state and its counting (`QuotaServer`, `ChunkScan`), staff alerts (`StaffAlerts`), the permission check given by the loader, the target facts of blocks and entity types, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
+| `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the server run's state and its counting (`QuotaServer`, `ChunkScan`), staff alerts (`StaffAlerts`), the `/chunkquota` subcommands (`QuotaCommands`), the permission check given by the loader, the target facts of blocks and entity types, `Game` (calls whose signature differs between Minecraft versions) |
 | `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins and accessor mixins, listed in `chunkquota.mixins.json` |
 | `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint and its permission check |
 
@@ -88,6 +88,22 @@ In the band, `QuotaServer` logs each incident when it opens and closes, then han
 
 `Permission` (core) lists the nodes of `PERM-01` with the op level each falls back to: 2, and 3 for `command.reload`. The loader gives a `PermissionCheck` to `ChunkQuotaMod`. On NeoForge, `NeoForgePermissions` makes one boolean `PermissionNode` per node, adds them on `PermissionGatherEvent.Nodes`, whose default resolver is the op level, and asks `PermissionAPI.getPermission`, so a permission mod such as LuckPerms decides. `PermissionCheck.OP_LEVELS` is the check for a loader with no permission API.
 
+## Commands
+
+`QuotaCommands` registers `/chunkquota` and its subcommands. The root needs one of the command nodes and answers the mod version; each subcommand needs its own node, asked through the loader's `PermissionCheck` for a player and through the node's op level for the console or a command block. The text of every answer is built in the core by `CommandLines`, as `AlertLine`s, so it is tested without a server.
+
+- `status`: mod version, whether the config file was read at startup or the defaults are in use and why, rule count, loaded chunks counted, open and kept incidents.
+- `list [page]`: the kept incidents, newest first, 10 per page, each with its copyable position and a teleport button.
+- `here`: the count and limit of each rule that applies in the chunk of the command source, highest ratio first.
+- `top [rule]`: `TopChunks` keeps, over every loaded chunk, the highest ratio of count to limit per chunk (compared by cross multiplication, ties by count, a limit of 0 above any ratio) and gives the 10 highest. A chunk's button runs `/chunkquota tp <id>` when it has an open incident for that rule, otherwise the vanilla `/execute in <dimension> run tp @s` to the chunk centre, on top of the motion-blocking heightmap.
+- `tp <id>`: moves the player to the incident's main position, or to the centre of its chunk on top of the heightmap when it has none.
+- `alerts on|off`: turns staff chat lines on or off for the player until the server stops.
+- `reload`: see the next section.
+
+## Config reload
+
+`QuotaServer.reload` reads the file with `Config.startup`. On an error, the config in use stays and the error is logged and answered. Otherwise a new `QuotaServer` is built from the previous one: a rule is known by its name, and a rule kept under the same name and kind keeps its counts (`ChunkTallies.remapped`) and its open incidents (`IncidentRegistry.reloaded` moves them to the new rule index and limit); the open incidents of a rule gone or of another kind close and log their close. The loaded chunks carry over, those of an ignored dimension included, so a dimension no longer ignored is counted by the recount pass that `RecountSchedule.passSoon` starts at the next tick. Until that pass reaches a chunk, the moves and removals of its entities counted under the previous config are not followed, and the pass counts them again. Incident ids go on, and the players with alerts off stay so. The startup config error stays in `status`.
+
 ## Removal
 
 `RemovalOrder` picks what a removal pass takes from a chunk over a rule's limit: the counted targets sorted in removal order (entities by UUID; blocks highest y first, then x, then z), and the excess over the limit taken from the front of that order, so blocks go from the top, at most the number the pass may still remove. `ActionBudget` gives that number: what is left of the per-pass caps of each kind, within the removals allowed in the last 1200 ticks server-wide. Each removed block or entity is one action.
@@ -100,7 +116,7 @@ In the band, `QuotaServer` logs each incident when it opens and closes, then han
 
 The SPEC requirements map to these parts, added as they are implemented:
 
-- Bands: commands; the refuse and remove actions; markers sent as packets.
+- Bands: the refuse and remove actions; markers sent as packets.
 
 ## Performance and measurements
 
