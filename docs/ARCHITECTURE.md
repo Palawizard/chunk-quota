@@ -21,7 +21,7 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 | Package | Where | Holds |
 |---|---|---|
 | `fr.palawi.chunkquota.core` | `core/` | logic with no Minecraft class: today the mod identity and its log and command lines |
-| `fr.palawi.chunkquota.core.config` | `core/` | the small JSON reader and writer of the config file, copied from the maintainer's mod Chunk Pruner |
+| `fr.palawi.chunkquota.core.config` | `core/` | the config file and its small JSON reader and writer, copied from the maintainer's mod Chunk Pruner |
 | `fr.palawi.chunkquota.core.rules` | `core/` | rules read from the config, their matching and its cache, the exemption model |
 | `fr.palawi.chunkquota.core.count` | `core/` | chunk keys, tallies per chunk and rule, palette count aggregation, recount schedule |
 | `fr.palawi.chunkquota.core.incident` | `core/` | incidents and their registry |
@@ -73,11 +73,14 @@ The aggregation test runs on `core/src/test/resources/chunk-251-251-1.21.1.json`
 
 `RemovalOrder` picks what a removal pass takes from a chunk over a rule's limit: the counted targets sorted (entities by UUID; blocks highest y first, then x, then z), the first `limit` kept, the rest removed, at most the number the pass may still remove. `ActionBudget` gives that number: what is left of the per-pass caps of each kind, within the removals allowed in the last 1200 ticks server-wide. Each removed block or entity is one action.
 
+## Configuration
+
+`Config` reads `config/chunkquota.json`: each known key is checked (type and range) and an error names it, missing keys take their default, and `toJson` writes back the file's keys as they were, unknown ones included, plus the missing known keys. A missing `rules` key gives the starter rules (alert only); an empty list counts nothing. `Config.startup` writes the defaults when the file is absent, and falls back to the defaults (every action off) with the error when the file cannot be read or has an error, without touching it. Defaults the SPEC leaves open: `recount.chunksPerTick` is 4.
+
 ## Planned components
 
 The SPEC requirements map to these parts, added as they are implemented:
 
-- Core: the config reader (`CFG`).
 - Bands: the counting fed by the game hooks above; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
 
 ## Performance and measurements
