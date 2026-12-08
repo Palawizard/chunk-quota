@@ -1,0 +1,168 @@
+package fr.palawi.chunkquota.core.incident;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import fr.palawi.chunkquota.core.config.Json;
+import fr.palawi.chunkquota.core.count.ChunkKeys;
+import fr.palawi.chunkquota.core.rules.RuleSet;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class IncidentRegistryTest {
+    private static final String OVERWORLD = "minecraft:overworld";
+    private static final String NETHER = "minecraft:the_nether";
+    private static final long CHUNK = ChunkKeys.pack(7, -22);
+    private static final long OTHER = ChunkKeys.pack(8, -22);
+    private static final int HOPPERS = 0;
+    private static final int COWS = 1;
+    private static final int CLOSE_AFTER = 1200;
+
+    static RuleSet rules() {
+        try {
+            return RuleSet.read(Json.parse("""
+                            [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 32},
+                             {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 30}]
+                            """), "rules");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private final IncidentRegistry registry = new IncidentRegistry(rules(), 200, CLOSE_AFTER);
+    private final List<Incident> closed = new ArrayList<>();
+
+    private void tick(long tick) {
+        registry.tick(tick, closed::add);
+    }
+
+    @Test
+    void opensOverTheLimitOnly() {
+        assertNull(registry.update(OVERWORLD, CHUNK, HOPPERS, 32, 0));
+        Incident incident = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 5);
+        assertNotNull(incident);
+        assertEquals(1, incident.id());
+        assertEquals(OVERWORLD, incident.dimension());
+        assertEquals(CHUNK, incident.chunk());
+        assertEquals("hoppers", incident.ruleName());
+        assertEquals(32, incident.limit());
+        assertEquals(33, incident.count());
+        assertEquals(5, incident.openedTick());
+        assertTrue(incident.open());
+        assertNull(incident.position());
+    }
+
+    @Test
+    void keepsOneIncidentPerChunkAndRule() {
+        Incident first = registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 0);
+        assertNull(registry.update(OVERWORLD, CHUNK, HOPPERS, 52, 1));
+        assertEquals(52, first.count());
+        assertEquals(2, registry.update(OVERWORLD, CHUNK, COWS, 31, 2).id());
+        assertEquals(3, registry.update(OVERWORLD, OTHER, HOPPERS, 33, 3).id());
+        assertEquals(4, registry.update(NETHER, CHUNK, HOPPERS, 33, 4).id());
+        assertEquals(4, registry.openCount());
+    }
+
+    @Test
+    void closesAfterStayingAtOrUnderTheLimit() {
+        Incident incident = registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 0);
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 32, 100);
+        tick(100 + CLOSE_AFTER - 1);
+        assertTrue(incident.open());
+        tick(100 + CLOSE_AFTER);
+        assertFalse(incident.open());
+        assertEquals(100 + CLOSE_AFTER, incident.closedTick());
+        assertEquals(List.of(incident), closed);
+        assertEquals(32, incident.count());
+    }
+
+    @Test
+    void goingOverAgainRestartsTheCountdown() {
+        Incident incident = registry.update(OVERWORLD, CHUNK, COWS, 31, 0);
+        // A cow crossing the border back and forth at the limit.
+        for (int tick = 10; tick < 5000; tick += 20) {
+            registry.update(OVERWORLD, CHUNK, COWS, 30, tick);
+            tick(tick);
+            registry.update(OVERWORLD, CHUNK, COWS, 31, tick + 10);
+            tick(tick + 10);
+        }
+        assertTrue(incident.open());
+        assertEquals(1, registry.newestFirst().size());
+    }
+
+    @Test
+    void staysOpenWhileTheChunkIsUnloaded() {
+        Incident incident = registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 0);
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 10, 100);
+        registry.unloaded(OVERWORLD, CHUNK);
+        tick(100 + 10 * CLOSE_AFTER);
+        assertTrue(incident.open());
+        // Loaded again, still over: no new incident.
+        assertNull(registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 20000));
+        assertEquals(1, registry.newestFirst().size());
+        // Loaded again under the limit: the countdown starts at the load.
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 0, 30000);
+        tick(30000 + CLOSE_AFTER);
+        assertFalse(incident.open());
+    }
+
+    @Test
+    void opensANewIncidentAfterAClose() {
+        Incident first = registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 0);
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 0, 1);
+        tick(1 + CLOSE_AFTER);
+        Incident second = registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 2000);
+        assertNotNull(second);
+        assertEquals(2, second.id());
+        assertFalse(first.open());
+        assertEquals(List.of(second, first), registry.newestFirst());
+    }
+
+    @Test
+    void dropsTheOldestClosedIncidentFirst() {
+        IncidentRegistry small = new IncidentRegistry(rules(), 3, 0);
+        Incident a = small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 40, 0);
+        Incident b = small.update(OVERWORLD, ChunkKeys.pack(1, 0), HOPPERS, 40, 0);
+        Incident c = small.update(OVERWORLD, ChunkKeys.pack(2, 0), HOPPERS, 40, 0);
+        small.update(OVERWORLD, ChunkKeys.pack(1, 0), HOPPERS, 0, 1);
+        small.tick(1, i -> {});
+        assertFalse(b.open());
+        Incident d = small.update(OVERWORLD, ChunkKeys.pack(3, 0), HOPPERS, 40, 2);
+        assertEquals(List.of(d, c, a), small.newestFirst());
+        assertNull(small.get(b.id()));
+        assertEquals(a, small.get(a.id()));
+    }
+
+    @Test
+    void dropsTheOldestOpenIncidentWhenNoneIsClosed() {
+        IncidentRegistry small = new IncidentRegistry(rules(), 2, 0);
+        Incident a = small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 40, 0);
+        small.update(OVERWORLD, ChunkKeys.pack(1, 0), HOPPERS, 40, 0);
+        small.update(OVERWORLD, ChunkKeys.pack(2, 0), HOPPERS, 40, 0);
+        assertNull(small.get(a.id()));
+        assertEquals(2, small.openCount());
+        // The dropped incident no longer holds its chunk: a new count opens a new one.
+        assertEquals(
+                4, small.update(OVERWORLD, ChunkKeys.pack(0, 0), HOPPERS, 41, 1).id());
+    }
+
+    @Test
+    void answersNullForAnUnknownId() {
+        assertNull(registry.get(1));
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 0);
+        assertNull(registry.get(2));
+    }
+
+    @Test
+    void recordsPositionAndActions() {
+        Incident incident = registry.update(OVERWORLD, CHUNK, HOPPERS, 40, 0);
+        incident.position(new Position(120, 64, -340));
+        incident.addAction("removed 8 hoppers");
+        assertEquals("120 64 -340", incident.position().toString());
+        assertEquals(List.of("removed 8 hoppers"), incident.actions());
+    }
+}

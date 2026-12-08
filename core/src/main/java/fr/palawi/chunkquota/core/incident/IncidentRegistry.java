@@ -1,0 +1,147 @@
+package fr.palawi.chunkquota.core.incident;
+
+import fr.palawi.chunkquota.core.rules.RuleSet;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * The incidents of the server run (INC-01, ALR-02), in memory only. A (dimension, chunk, rule)
+ * has at most one open incident. It opens when the count goes over the rule's limit and stays
+ * open while the chunk is unloaded; it closes once the chunk is loaded and has stayed at or under
+ * the limit for {@code closeAfterTicks}. Ids grow from 1. The list keeps the last {@code keep}
+ * incidents, dropping the oldest closed one first, or the oldest open one when none is closed.
+ * Server thread only.
+ */
+public final class IncidentRegistry {
+    private final RuleSet rules;
+    private final int keep;
+    private final int closeAfterTicks;
+    private final List<Incident> incidents = new ArrayList<>();
+    private final Map<String, Long2ObjectOpenHashMap<Incident[]>> open = new HashMap<>();
+    private int nextId = 1;
+
+    public IncidentRegistry(RuleSet rules, int keep, int closeAfterTicks) {
+        if (keep < 1 || closeAfterTicks < 0) {
+            throw new IllegalArgumentException("keep must be at least 1 and the close delay not negative");
+        }
+        this.rules = rules;
+        this.keep = keep;
+        this.closeAfterTicks = closeAfterTicks;
+    }
+
+    /**
+     * Takes a new count of a rule in a chunk. The band calls it when a count changes, when the
+     * chunk loads (for every rule, so an incident whose targets are gone can close) and at each
+     * recount.
+     *
+     * @return the incident this count opened, or null; the band sets its position
+     */
+    public Incident update(String dimension, long chunk, int rule, int count, long tick) {
+        int limit = rules.get(rule).limit();
+        Long2ObjectOpenHashMap<Incident[]> chunks = open.get(dimension);
+        Incident[] byRule = chunks == null ? null : chunks.get(chunk);
+        Incident current = byRule == null ? null : byRule[rule];
+        if (current != null) {
+            current.count(count);
+            if (count > limit) {
+                current.underSinceTick = -1;
+            } else if (current.underSinceTick < 0) {
+                current.underSinceTick = tick;
+            }
+            return null;
+        }
+        if (count <= limit) {
+            return null;
+        }
+        Incident incident =
+                new Incident(nextId++, dimension, chunk, rule, rules.get(rule).name(), limit, count, tick);
+        if (byRule == null) {
+            byRule = new Incident[rules.size()];
+            open.computeIfAbsent(dimension, d -> new Long2ObjectOpenHashMap<>()).put(chunk, byRule);
+        }
+        byRule[rule] = incident;
+        incidents.add(incident);
+        if (incidents.size() > keep) {
+            dropOldest();
+        }
+        return incident;
+    }
+
+    /** The chunk unloaded: its incidents stay open and their close countdown stops. */
+    public void unloaded(String dimension, long chunk) {
+        Long2ObjectOpenHashMap<Incident[]> chunks = open.get(dimension);
+        Incident[] byRule = chunks == null ? null : chunks.get(chunk);
+        if (byRule != null) {
+            for (Incident incident : byRule) {
+                if (incident != null) {
+                    incident.underSinceTick = -1;
+                }
+            }
+        }
+    }
+
+    /** Closes the incidents whose chunk stayed at or under the limit long enough. */
+    public void tick(long tick, Consumer<Incident> closed) {
+        for (Incident incident : incidents) {
+            if (incident.open() && incident.underSinceTick >= 0 && tick - incident.underSinceTick >= closeAfterTicks) {
+                incident.close(tick);
+                forget(incident);
+                closed.accept(incident);
+            }
+        }
+    }
+
+    /** The incident with this id, or null when it never existed or was dropped. */
+    public Incident get(int id) {
+        for (Incident incident : incidents) {
+            if (incident.id() == id) {
+                return incident;
+            }
+        }
+        return null;
+    }
+
+    /** The kept incidents, newest first. */
+    public List<Incident> newestFirst() {
+        List<Incident> out = new ArrayList<>(incidents);
+        Collections.reverse(out);
+        return out;
+    }
+
+    public int openCount() {
+        int count = 0;
+        for (Incident incident : incidents) {
+            if (incident.open()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void dropOldest() {
+        for (int i = 0; i < incidents.size(); i++) {
+            if (!incidents.get(i).open()) {
+                incidents.remove(i);
+                return;
+            }
+        }
+        forget(incidents.remove(0));
+    }
+
+    private void forget(Incident incident) {
+        Long2ObjectOpenHashMap<Incident[]> chunks = open.get(incident.dimension());
+        Incident[] byRule = chunks.get(incident.chunk());
+        byRule[incident.rule()] = null;
+        for (Incident other : byRule) {
+            if (other != null) {
+                return;
+            }
+        }
+        chunks.remove(incident.chunk());
+    }
+}
