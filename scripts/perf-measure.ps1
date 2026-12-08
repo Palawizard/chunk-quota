@@ -150,6 +150,18 @@ function Stop-PerfServer {
     if (-not $stopped) { throw 'The server did not stop within 2 minutes; its process was killed.' }
 }
 
+function Stop-PerfServerAfter {
+    # For a finally block: a failed stop is thrown only when the try block did not fail first, so
+    # the first error is the one reported.
+    param($Server, $Rcon, $Failure)
+    try {
+        Stop-PerfServer $Server $Rcon
+    } catch {
+        if ($null -eq $Failure) { throw }
+        Write-Warning "The server also failed to stop: $_"
+    }
+}
+
 function Copy-World {
     param([string]$From, [string]$To)
     if (Test-Path -LiteralPath $To) { Remove-Item -LiteralPath $To -Recurse -Force }
@@ -162,6 +174,7 @@ function New-ReferenceWorld {
     Write-Host 'Reference world: generating and building the scene (without the mod)'
     $server = Start-PerfServer -WithMod $false
     $rcon = $null
+    $failure = $null
     try {
         $rcon = Open-Rcon
         foreach ($rule in 'doMobSpawning false', 'doDaylightCycle false', 'doWeatherCycle false', 'maxEntityCramming 0', 'spawnChunkRadius 20') {
@@ -187,8 +200,11 @@ function New-ReferenceWorld {
         $cows = Send-Command $rcon 'execute if entity @e[type=minecraft:cow,x=0,y=199,z=0,dx=80,dy=6,dz=80]'
         if ($cows -notmatch 'count: 1500$') { throw "The scene should hold 1500 cows: $cows" }
         Write-Host "  cows in the scene: $cows"
+    } catch {
+        $failure = $_
+        throw
     } finally {
-        Stop-PerfServer $server $rcon
+        Stop-PerfServerAfter $server $rcon $failure
     }
     Write-Host '  second boot, so the spawn area of radius 20 is generated before Done'
     $server = Start-PerfServer -WithMod $false
@@ -222,6 +238,7 @@ function Measure-TickTime {
     Copy-World $templateDir (Join-Path $perfDir 'perfworld')
     $server = Start-PerfServer -WithMod $WithMod
     $rcon = $null
+    $failure = $null
     $runMeans = New-Object System.Collections.Generic.List[double]
     try {
         $rcon = Open-Rcon
@@ -242,8 +259,11 @@ function Measure-TickTime {
             $runMeans.Add($mean)
         }
         if ($WithMod) { Assert-ModScene (Send-Command $rcon "$modId status") }
+    } catch {
+        $failure = $_
+        throw
     } finally {
-        Stop-PerfServer $server $rcon
+        Stop-PerfServerAfter $server $rcon $failure
     }
     return [pscustomobject]@{ Runs = $runMeans.ToArray(); Median = (Get-Median $runMeans.ToArray()) }
 }
@@ -254,7 +274,21 @@ function Measure-LoadTime {
         foreach ($withMod in $false, $true) {
             Copy-World $templateDir (Join-Path $perfDir 'perfworld')
             $server = Start-PerfServer -WithMod $withMod
-            Stop-PerfServer $server
+            $rcon = $null
+            $failure = $null
+            try {
+                # Checked after Done, so the measured time does not include it.
+                if ($withMod) {
+                    $rcon = Open-Rcon
+                    $status = Send-Command $rcon "$modId status"
+                    if ($status -notmatch 'config ok') { throw "The mod should run on its starter rules: $status" }
+                }
+            } catch {
+                $failure = $_
+                throw
+            } finally {
+                Stop-PerfServerAfter $server $rcon $failure
+            }
             $label = if ($withMod) { 'with' } else { 'without' }
             Write-Host (Format-Invariant 'Load time run {0} {1} the mod: {2:0.000} s' $run, $label, $server.DoneSeconds)
             $times[$withMod].Add($server.DoneSeconds)
@@ -287,7 +321,9 @@ $tickWith = Measure-TickTime -WithMod $true
 
 $commit = (& git -C $ProjectRoot rev-parse --short HEAD)
 if ($LASTEXITCODE -ne 0) { throw 'git rev-parse failed.' }
-$dirty = [bool](& git -C $ProjectRoot status --porcelain --untracked-files=no)
+$changes = & git -C $ProjectRoot status --porcelain --untracked-files=no
+if ($LASTEXITCODE -ne 0) { throw 'git status failed.' }
+$dirty = [bool]$changes
 $jarHash = (Get-FileHash -LiteralPath $modJar -Algorithm SHA256).Hash.ToLowerInvariant()
 $result = [pscustomobject]@{
     date        = (Get-Date -Format 'yyyy-MM-dd')
