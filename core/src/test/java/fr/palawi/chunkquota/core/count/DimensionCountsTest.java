@@ -281,6 +281,34 @@ class DimensionCountsTest {
     }
 
     @Test
+    void aBlockRuleKeptByNameWithOtherTargetsCountsFromZeroAndKeepsItsOpenIncident() throws JsonException {
+        overworld.chunkLoaded(CHUNK, counts(3, 0, 3, 0), 0);
+        assertEquals(1, opened.size());
+        Incident incident = opened.get(0);
+        RuleSet next = RuleSet.read(Json.parse("""
+                        [
+                          {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:chest"], "limit": 2}
+                        ]
+                        """), "rules");
+        List<Incident> openedAfter = new ArrayList<>();
+        ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = counter.reloaded(
+                next,
+                next.matcher(RuleKind.BLOCKS, facts),
+                next.matcher(RuleKind.ENTITIES, facts),
+                incidents.reloaded(next, List.of(), 200, CLOSE_AFTER, 1, closed -> fail("closed " + closed)),
+                List.of(),
+                openedAfter::add);
+        DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension(OVERWORLD);
+        assertEquals(0, after.count(CHUNK, 0), "the hoppers counted before are no chests");
+        int[] chest = after.blockRules(state("minecraft:chest[facing=north,type=single,waterlogged=false]"));
+        after.blockChanged(CHUNK, new int[0], chest, 1, 70, 1, 2);
+        after.blockChanged(CHUNK, new int[0], chest, 2, 70, 1, 2);
+        assertEquals(2, after.count(CHUNK, 0));
+        assertTrue(incident.open(), "the rule is known by its name, so its incident stays open");
+        assertEquals(List.of(), openedAfter, "two chests are not over the limit of 2");
+    }
+
+    @Test
     void anOpenEntityIncidentKeptByAReloadStaysOpenOnceItsEntitiesAreCountedAgain() throws JsonException {
         Incident incident = openCowIncident();
         Reloaded reloaded = reloadCows("minecraft:cow");

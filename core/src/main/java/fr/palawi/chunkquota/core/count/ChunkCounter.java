@@ -2,6 +2,7 @@ package fr.palawi.chunkquota.core.count;
 
 import fr.palawi.chunkquota.core.incident.Incident;
 import fr.palawi.chunkquota.core.incident.IncidentRegistry;
+import fr.palawi.chunkquota.core.rules.Rule;
 import fr.palawi.chunkquota.core.rules.RuleMatcher;
 import fr.palawi.chunkquota.core.rules.RuleSet;
 import java.util.Collection;
@@ -49,8 +50,9 @@ public final class ChunkCounter<B, E> {
 
     /**
      * The counter for a reloaded config (CFG-02): every dimension seen so far keeps its loaded
-     * chunks and the block counts of the rules kept by name and kind, which the next recount
-     * checks; the band then counts the loaded entities again.
+     * chunks and the block counts of the rules kept by name, kind and targets, which the next
+     * recount checks; a rule kept by name whose targets changed counts from zero until that
+     * recount. The band then counts the loaded entities again.
      *
      * @param newOpened told of the incidents the new counter opens
      */
@@ -65,9 +67,12 @@ public final class ChunkCounter<B, E> {
                 newRules, newBlockMatcher, newEntityMatcher, newIncidents, newIgnoredDimensions, newOpened);
         int[] newIndexOfOld = new int[rules.size()];
         for (int old = 0; old < rules.size(); old++) {
-            int index = newRules.indexOf(rules.get(old).name());
-            newIndexOfOld[old] =
-                    index >= 0 && newRules.get(index).kind() == rules.get(old).kind() ? index : -1;
+            Rule rule = rules.get(old);
+            int index = newRules.indexOf(rule.name());
+            boolean sameCounts = index >= 0
+                    && newRules.get(index).kind() == rule.kind()
+                    && newRules.get(index).targets().equals(rule.targets());
+            newIndexOfOld[old] = sameCounts ? index : -1;
         }
         for (DimensionCounts<B, E> dimension : dimensions.values()) {
             String id = dimension.id();
