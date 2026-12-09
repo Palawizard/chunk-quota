@@ -128,7 +128,9 @@ function Invoke-SmokeStarterRules {
     $ix = [int]$opened.Groups[2].Value
     $iz = [int]$opened.Groups[3].Value
     Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat: \[Chunk Quota\] #$id hoppers 49/48 at minecraft:overworld $ix 230 $iz \[Teleport\] \[Show\]"
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat click: copy_to_clipboard $ix 230 $iz\b"
     Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat click: run_command /chunkquota tp $id\b"
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat click: run_command /chunkquota show $id\b"
     Wait-JoinBotLog -Name 'StaffBot' -Pattern 'Over the limit: hoppers 49/48'
     Start-Sleep -Seconds 1
     if ((Get-JoinBotLog $serverDir 'PlainBot') -match 'Chunk Quota') { throw 'PlainBot, without op, got an alert line.' }
