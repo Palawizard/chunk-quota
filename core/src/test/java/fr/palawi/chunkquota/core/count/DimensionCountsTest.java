@@ -282,39 +282,85 @@ class DimensionCountsTest {
 
     @Test
     void aBlockRuleKeptByNameWithOtherTargetsCountsFromZeroAndItsIncidentWaitsForTheRecount() throws JsonException {
+        Incident incident = openHopperIncident();
+        BlockReload reload = reloadHoppersToChests(counter, incidents, 1);
+        assertEquals(0, reload.dimension().count(CHUNK, 0), "the hoppers counted before are no chests");
+        placeTwoChests(reload.dimension(), 2);
+        assertEquals(2, reload.dimension().count(CHUNK, 0));
+        reload.incidents().tick(3 + CLOSE_AFTER, closed -> fail("closed before the recount: " + closed));
+        assertTrue(incident.open(), "the rule is known by its name, so its incident stays open");
+        assertEquals(3, incident.count(), "the incident keeps its count until the recount");
+
+        reload.dimension().recounted(CHUNK, new int[] {2}, null, 4 + CLOSE_AFTER);
+        assertEquals(2, incident.count());
+        assertClosesAfterTheCountdown(reload.incidents(), incident, 4 + CLOSE_AFTER);
+    }
+
+    @Test
+    void aSecondReloadBeforeTheRecountKeepsTheIncidentWaiting() throws JsonException {
+        Incident incident = openHopperIncident();
+        BlockReload first = reloadHoppersToChests(counter, incidents, 1);
+        BlockReload second = reloadHoppersToChests(first.counter(), first.incidents(), 2);
+        assertEquals(0, second.dimension().count(CHUNK, 0), "same targets as the first reload: still from zero");
+        placeTwoChests(second.dimension(), 3);
+        second.incidents().tick(4 + CLOSE_AFTER, closed -> fail("closed before the recount: " + closed));
+        assertTrue(incident.open());
+        assertEquals(3, incident.count());
+    }
+
+    @Test
+    void aChunkLoadedAgainEndsTheWaitWithItsFullCount() throws JsonException {
+        Incident incident = openHopperIncident();
+        BlockReload reload = reloadHoppersToChests(counter, incidents, 1);
+        reload.dimension().chunkUnloaded(CHUNK);
+        reload.dimension().chunkLoaded(CHUNK, new int[] {2}, 2);
+        assertEquals(2, incident.count());
+        assertClosesAfterTheCountdown(reload.incidents(), incident, 2);
+    }
+
+    private Incident openHopperIncident() {
         overworld.chunkLoaded(CHUNK, counts(3, 0, 3, 0), 0);
         assertEquals(1, opened.size());
-        Incident incident = opened.get(0);
+        return opened.get(0);
+    }
+
+    private record BlockReload(
+            ChunkCounter<GameFacts.Type, GameFacts.Type> counter,
+            IncidentRegistry incidents,
+            DimensionCounts<GameFacts.Type, GameFacts.Type> dimension) {}
+
+    /** Reloads to the hoppers rule alone, limit 2, now on chests. */
+    private BlockReload reloadHoppersToChests(
+            ChunkCounter<GameFacts.Type, GameFacts.Type> from, IncidentRegistry fromIncidents, long tick)
+            throws JsonException {
         RuleSet next = RuleSet.read(Json.parse("""
                         [
                           {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:chest"], "limit": 2}
                         ]
                         """), "rules");
-        IncidentRegistry nextIncidents = incidents.reloaded(next, List.of(), 200, CLOSE_AFTER, 1, closed -> fail());
-        List<Incident> openedAfter = new ArrayList<>();
-        ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = counter.reloaded(
+        IncidentRegistry nextIncidents = fromIncidents.reloaded(
+                next, List.of(), 200, CLOSE_AFTER, tick, closed -> fail("closed by the reload: " + closed));
+        ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = from.reloaded(
                 next,
                 next.matcher(RuleKind.BLOCKS, facts),
                 next.matcher(RuleKind.ENTITIES, facts),
                 nextIncidents,
                 List.of(),
-                openedAfter::add);
-        DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension(OVERWORLD);
-        assertEquals(0, after.count(CHUNK, 0), "the hoppers counted before are no chests");
-        int[] chest = after.blockRules(state("minecraft:chest[facing=north,type=single,waterlogged=false]"));
-        after.blockChanged(CHUNK, new int[0], chest, 1, 70, 1, 2);
-        after.blockChanged(CHUNK, new int[0], chest, 2, 70, 1, 2);
-        assertEquals(2, after.count(CHUNK, 0));
-        nextIncidents.tick(3 + CLOSE_AFTER, closed -> fail("closed before the recount: " + closed));
-        assertTrue(incident.open(), "the rule is known by its name, so its incident stays open");
-        assertEquals(3, incident.count(), "the incident keeps its count until the recount");
-        assertEquals(List.of(), openedAfter);
+                incident -> fail("opened " + incident));
+        return new BlockReload(reloaded, nextIncidents, reloaded.dimension(OVERWORLD));
+    }
 
-        after.recounted(CHUNK, new int[] {2}, null, 4 + CLOSE_AFTER);
-        assertEquals(2, incident.count());
+    private void placeTwoChests(DimensionCounts<GameFacts.Type, GameFacts.Type> dimension, long tick) {
+        int[] chest = dimension.blockRules(state("minecraft:chest[facing=north,type=single,waterlogged=false]"));
+        dimension.blockChanged(CHUNK, new int[0], chest, 1, 70, 1, tick);
+        dimension.blockChanged(CHUNK, new int[0], chest, 2, 70, 1, tick);
+    }
+
+    /** Two chests are not over the limit of 2: the incident closes once the countdown from {@code from} ends. */
+    private static void assertClosesAfterTheCountdown(IncidentRegistry registry, Incident incident, long from) {
         List<Incident> closed = new ArrayList<>();
-        nextIncidents.tick(4 + 2 * CLOSE_AFTER, closed::add);
-        assertEquals(List.of(incident), closed, "two chests are not over the limit of 2");
+        registry.tick(from + CLOSE_AFTER, closed::add);
+        assertEquals(List.of(incident), closed);
     }
 
     @Test

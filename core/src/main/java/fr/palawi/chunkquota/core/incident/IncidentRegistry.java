@@ -123,7 +123,7 @@ public final class IncidentRegistry {
      * kind, or when that rule no longer counts in its dimension (out of the rule's dimensions, or
      * the dimension ignored), since no count would reach it any more. When the rule counts blocks
      * and its targets changed, the incident keeps its count and its countdown stays stopped until
-     * its chunk loads or is recounted.
+     * its chunk loads or is recounted, over any reload in between.
      *
      * @param closed told of each incident closed this way, to log it
      */
@@ -149,7 +149,7 @@ public final class IncidentRegistry {
                 } else {
                     int limit = newRules.get(index).limit();
                     incident.rekey(index, limit);
-                    incident.blocksStale = old.kind() == RuleKind.BLOCKS
+                    incident.blocksStale |= old.kind() == RuleKind.BLOCKS
                             && !newRules.get(index).targets().equals(old.targets());
                     if (incident.blocksStale) {
                         incident.underSinceTick = -1;
