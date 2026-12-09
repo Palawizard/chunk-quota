@@ -5,10 +5,12 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "AllayMixin",
+    "BedItemMixin",
     "BlockItemMixin",
     "CarvedPumpkinBlockMixin",
     "CommandExecutionMixin",
     "CommandsMixin",
+    "DoubleHighBlockItemMixin",
     "EntityMixin",
     "EntityTypeMixin",
     "EntitySectionCallbackMixin",

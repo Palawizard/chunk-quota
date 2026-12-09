@@ -53,6 +53,15 @@ public final class AlertMessages {
     }
 
     /** The line that stands for the lines the server-wide cap held back. */
+    /**
+     * What follows the name of the refused block or mob in the action bar message to the player
+     * (DENY-02, MSG-01): {@code Hopper limit reached in this chunk (32)}, the name translated by
+     * the client.
+     */
+    public static String limitReached(int limit) {
+        return " limit reached in this chunk (" + limit + ")";
+    }
+
     public static AlertLine folded(int count) {
         String text =
                 count + (count == 1 ? " more incident" : " more incidents") + ", see /" + ModInfo.MOD_ID + " list";

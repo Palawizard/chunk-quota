@@ -92,6 +92,11 @@ class AlertMessagesTest {
     }
 
     @Test
+    void buildsThePlayerMessageAfterTheName() {
+        assertEquals("Hopper limit reached in this chunk (32)", "Hopper" + AlertMessages.limitReached(32));
+    }
+
+    @Test
     void buildsTheConsoleLines() {
         Incident incident = fourth();
         assertEquals(
