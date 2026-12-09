@@ -344,6 +344,7 @@ function Invoke-SmokeQuota {
         Invoke-SmokeRcon -Command 'deop PlainBot' -Pattern 'Made PlainBot no longer a server operator|Nothing changed' | Out-Null
         $starter = Invoke-SmokeStarterRules
         Invoke-SmokeReloadedRules -Starter $starter
+        Invoke-SmokeDenials
     } finally {
         foreach ($bot in $bots) { Stop-ProcessTree $bot }
     }

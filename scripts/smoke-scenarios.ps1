@@ -11,10 +11,12 @@
 #     entity add from each source, entity chunk change, entity removal, block placement by a
 #     dispenser. The trace logs each hook once per boot, so a wait proves that the hook was
 #     reached during the boot, not that this step reached it.
-# Then the quota scenarios of smoke-quota.ps1, and a second boot with a broken config file.
+# Then the quota scenarios of smoke-quota.ps1 and the action scenarios of smoke-actions.ps1, and a
+# second boot with a broken config file.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 . (Join-Path $PSScriptRoot 'smoke-quota.ps1')
+. (Join-Path $PSScriptRoot 'smoke-actions.ps1')
 
 function Get-SmokeServerProperties {
     # Operators get level 2, the staff level: /chunkquota reload, at level 3, stays refused to them.
@@ -68,13 +70,13 @@ function Wait-JoinBotSettled {
     # before its next tick, the server measures the move from the position of its last tick, finds
     # it too quick and sends the player back with a new teleport; until the client confirms it, the
     # server ignores the use of an item on a block. Settled: no new teleport for one second.
-    param([int]$Seconds = 10)
+    param([int]$Seconds = 10, [string]$Name = 'SmokeBot')
     $deadline = (Get-Date).AddSeconds($Seconds)
     $teleports = -1
     while ($true) {
-        $count = ([regex]::Matches((Get-JoinBotLog $serverDir 'SmokeBot'), '(?m)^\[join-bot\] at ')).Count
+        $count = ([regex]::Matches((Get-JoinBotLog $serverDir $Name), '(?m)^\[join-bot\] at ')).Count
         if ($count -eq $teleports) { return }
-        if ((Get-Date) -gt $deadline) { throw "The join bot was still being teleported after $Seconds s." }
+        if ((Get-Date) -gt $deadline) { throw "The join bot $Name was still being teleported after $Seconds s." }
         $teleports = $count
         Start-Sleep -Seconds 1
     }
