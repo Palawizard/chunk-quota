@@ -40,6 +40,17 @@ class EntityAddTrackerTest {
     }
 
     @Test
+    void anAddDuringASparedCallIsSparedUnlessACommandMadeIt() {
+        tracker.enterSpared();
+        assertEquals(EntityAddSource.SPARED, tracker.sourceOf(false));
+        tracker.enterCommand();
+        assertEquals(EntityAddSource.COMMAND, tracker.sourceOf(false));
+        tracker.exitCommand();
+        tracker.exitSpared();
+        assertEquals(EntityAddSource.NEW, tracker.sourceOf(false));
+    }
+
+    @Test
     void nestedCallsEndWithTheOuterOne() {
         tracker.enterWorldGeneration();
         tracker.enterWorldGeneration();
@@ -55,6 +66,7 @@ class EntityAddTrackerTest {
         tracker.enterTeleport();
         tracker.enterWorldGeneration();
         tracker.enterCommand();
+        tracker.enterSpared();
         assertTrue(tracker.clearLeftMarks());
         assertEquals(EntityAddSource.NEW, tracker.sourceOf(false));
         assertFalse(tracker.clearLeftMarks());

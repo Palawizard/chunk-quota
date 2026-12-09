@@ -42,6 +42,7 @@ public final class QuotaServer {
     private static volatile QuotaServer current;
 
     private final MinecraftServer server;
+    private final Config config;
     private final String configError;
     private final ChunkCounter<BlockState, EntityType<?>> counter;
     private final RecountSchedule<RecountTarget> recount;
@@ -49,6 +50,7 @@ public final class QuotaServer {
             new Reference2ObjectOpenHashMap<>();
     private final UnplacedIncidents unplaced;
     private final StaffAlerts alerts;
+    private final QuotaActions actions;
     private List<String> unknownTargets;
     private final boolean reloadWroteDefaults;
     private long ticks;
@@ -67,6 +69,7 @@ public final class QuotaServer {
     private QuotaServer(
             MinecraftServer server, Config config, String configError, QuotaServer previous, boolean wroteDefaults) {
         this.server = server;
+        this.config = config;
         this.configError = configError;
         this.reloadWroteDefaults = wroteDefaults;
         RuleSet rules = config.rules();
@@ -105,6 +108,7 @@ public final class QuotaServer {
                 config.alertsCooldownSeconds(),
                 config.alertsMaxLinesPerMinute(),
                 previous == null ? null : previous.alerts);
+        actions = new QuotaActions(config, previous == null ? null : previous.actions);
     }
 
     /** Reads the config (CFG-02) and starts counting; called before the levels load. */
@@ -326,14 +330,22 @@ public final class QuotaServer {
         count.dimension().entityRemoved(count.chunk(), count.rules(), unloaded, state.now());
     }
 
-    private static QuotaServer onServerThread() {
+    static QuotaServer onServerThread() {
         QuotaServer state = current;
         return state != null && state.server.isSameThread() ? state : null;
     }
 
     /** The ticks this server ran with the game: {@code /tick freeze} stops them, and a reload keeps them. */
-    private long now() {
+    long now() {
         return ticks;
+    }
+
+    Config config() {
+        return config;
+    }
+
+    QuotaActions actions() {
+        return actions;
     }
 
     DimensionCounts<BlockState, EntityType<?>> dimension(Level level) {
@@ -353,6 +365,7 @@ public final class QuotaServer {
         ticks++;
         counter.incidents().tick(now(), this::logClosed);
         alerts.tick(now());
+        actions.tick(now());
         if (recount.tick(this::recountTargets, this::recount)) {
             LOGGER.debug(
                     "[{}] recount pass done: {} chunks, {} with drift", ModInfo.MOD_ID, recountedChunks, driftChunks);

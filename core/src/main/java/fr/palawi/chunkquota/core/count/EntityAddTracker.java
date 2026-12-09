@@ -11,6 +11,7 @@ public final class EntityAddTracker {
     private int worldGenerationDepth;
     private int teleportDepth;
     private int commandDepth;
+    private int sparedDepth;
 
     public void enterWorldGeneration() {
         worldGenerationDepth++;
@@ -36,7 +37,16 @@ public final class EntityAddTracker {
         commandDepth = Math.max(0, commandDepth - 1);
     }
 
-    /** Loaded from disk first, then world generation, then teleport, then command, otherwise new. */
+    /** A call whose adds a refusal would destroy something for (a conversion, a built golem...). */
+    public void enterSpared() {
+        sparedDepth++;
+    }
+
+    public void exitSpared() {
+        sparedDepth = Math.max(0, sparedDepth - 1);
+    }
+
+    /** Loaded from disk first, then world generation, teleport, command and spared, otherwise new. */
     public EntityAddSource sourceOf(boolean loadedFromDisk) {
         if (loadedFromDisk) {
             return EntityAddSource.DISK;
@@ -47,15 +57,19 @@ public final class EntityAddTracker {
         if (teleportDepth > 0) {
             return EntityAddSource.TELEPORT;
         }
-        return commandDepth > 0 ? EntityAddSource.COMMAND : EntityAddSource.NEW;
+        if (commandDepth > 0) {
+            return EntityAddSource.COMMAND;
+        }
+        return sparedDepth > 0 ? EntityAddSource.SPARED : EntityAddSource.NEW;
     }
 
     /** Clears the marks left by calls that ended with an exception; true when there were some. */
     public boolean clearLeftMarks() {
-        boolean left = worldGenerationDepth > 0 || teleportDepth > 0 || commandDepth > 0;
+        boolean left = worldGenerationDepth > 0 || teleportDepth > 0 || commandDepth > 0 || sparedDepth > 0;
         worldGenerationDepth = 0;
         teleportDepth = 0;
         commandDepth = 0;
+        sparedDepth = 0;
         return left;
     }
 }

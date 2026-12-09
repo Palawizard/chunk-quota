@@ -4,19 +4,24 @@
   "package": "fr.palawi.chunkquota.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AllayMixin",
     "BlockItemMixin",
+    "CarvedPumpkinBlockMixin",
     "CommandExecutionMixin",
     "CommandsMixin",
     "EntityMixin",
+    "EntityTypeMixin",
     "EntitySectionCallbackMixin",
     "LevelChunkMixin",
     "MinecraftServerMixin",
+    "MobMixin",
     "PersistentEntitySectionManagerAccessor",
     "PersistentEntitySectionManagerMixin",
     "ReloadableServerResourcesMixin",
     "ServerLevelAccessor",
     "ServerLevelMixin",
-    "SpawnEggItemMixin"
+    "SpawnEggItemMixin",
+    "WitherSkullBlockMixin"
   ],
   "injectors": {
     "defaultRequire": 1
