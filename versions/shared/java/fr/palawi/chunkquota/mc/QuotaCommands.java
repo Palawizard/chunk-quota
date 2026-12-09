@@ -12,10 +12,10 @@ import fr.palawi.chunkquota.core.alert.AlertLine;
 import fr.palawi.chunkquota.core.alert.AlertMessages;
 import fr.palawi.chunkquota.core.alert.CommandLines;
 import fr.palawi.chunkquota.core.count.ChunkCounter;
-import fr.palawi.chunkquota.core.count.ChunkKeys;
 import fr.palawi.chunkquota.core.count.DimensionCounts;
 import fr.palawi.chunkquota.core.count.TopChunks;
 import fr.palawi.chunkquota.core.incident.Incident;
+import fr.palawi.chunkquota.core.incident.TeleportSpot;
 import fr.palawi.chunkquota.core.rules.Rule;
 import java.util.ArrayList;
 import java.util.List;
@@ -188,10 +188,9 @@ public final class QuotaCommands {
         if (incident != null) {
             return "/" + ModInfo.MOD_ID + " tp " + incident.id();
         }
-        int x = ChunkKeys.x(entry.chunk()) * 16 + 8;
-        int z = ChunkKeys.z(entry.chunk()) * 16 + 8;
-        int y = Game.surface(level(levels, entry.dimension()), x, z);
-        return "/execute in " + entry.dimension() + " run tp @s " + x + " " + y + " " + z;
+        TeleportSpot spot = TeleportSpot.chunkCentre(entry.chunk());
+        int y = Game.surface(level(levels, entry.dimension()), spot.x(), spot.z());
+        return "/execute in " + entry.dimension() + " run tp @s " + spot.x() + " " + y + " " + spot.z();
     }
 
     private static int tp(CommandContext<CommandSourceStack> context, int id) throws CommandSyntaxException {
@@ -212,18 +211,9 @@ public final class QuotaCommands {
             context.getSource().sendFailure(Game.component(CommandLines.dimensionNotLoaded(incident)));
             return 0;
         }
-        if (incident.position() != null) {
-            Game.teleport(
-                    player,
-                    level,
-                    incident.position().x() + 0.5,
-                    incident.position().y() + 1,
-                    incident.position().z() + 0.5);
-        } else {
-            int x = ChunkKeys.x(incident.chunk()) * 16 + 8;
-            int z = ChunkKeys.z(incident.chunk()) * 16 + 8;
-            Game.teleport(player, level, x + 0.5, Game.surface(level, x, z), z + 0.5);
-        }
+        TeleportSpot spot = TeleportSpot.of(incident);
+        int y = spot.onSurface() ? Game.surface(level, spot.x(), spot.z()) : spot.y();
+        Game.teleport(player, level, spot.x() + 0.5, y, spot.z() + 0.5);
         send(context, List.of(CommandLines.teleported(incident)));
         return 1;
     }

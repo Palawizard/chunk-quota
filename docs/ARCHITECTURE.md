@@ -98,7 +98,7 @@ In the band, `QuotaServer` logs each incident when it opens and closes, then han
 - `list [page]`: the kept incidents, newest first, 10 per page, each with its copyable position and a teleport button.
 - `here`: the count and limit of each rule that applies in the chunk of the command source, highest ratio first.
 - `top [rule]`: `TopChunks` keeps, over every loaded chunk, the highest ratio of count to limit per chunk (compared by cross multiplication, ties by count, a limit of 0 above any ratio) and gives the 10 highest. A chunk's button runs `/chunkquota tp <id>` when it has an open incident for that rule, otherwise the vanilla `/execute in <dimension> run tp @s` to the chunk centre, on top of the motion-blocking heightmap. That button needs the vanilla `execute` and `tp` permissions (op level 2), which a staff member given only the mod's nodes through a permission mod does not have.
-- `tp <id>`: moves the player to the incident's main position, or to the centre of its chunk on top of the heightmap when it has none.
+- `tp <id>`: moves the player to the incident's main position, or to the centre of its chunk on top of the heightmap when it has none (`TeleportSpot`; the band reads the heightmap).
 - `alerts on|off`: turns staff chat lines on or off for the player until the server stops.
 - `reload`: see the next section.
 
