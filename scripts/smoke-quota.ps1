@@ -3,12 +3,12 @@
 # mod wrote at startup (the starter rules), with two join clients: StaffBot (op level 2) and
 # PlainBot (no op):
 #   - the config file written at startup holds the starter rules;
-#   - 49 hoppers open a starter-rule incident: StaffBot gets the alert line with its teleport
-#     click, PlainBot gets nothing and is refused /chunkquota tp, and StaffBot is refused reload
+#   - 49 hoppers open a starter-rule incident: StaffBot gets the alert line with its copy,
+#     teleport and show clicks, PlainBot gets nothing and is refused /chunkquota tp, and StaffBot is refused reload
 #     (operators have level 2 on the smoke server, reload needs 3);
 #   - as StaffBot: tp to the incident, here, alerts off (a new incident sends nothing) and on, top
-#     with its buttons; over RCON: status, list, top with three chunks in order;
-#   - reload to the smoke rules (hoppers 4, cows 2, short timers): the 3 cows counted before it
+#     with its buttons (the vanilla teleport on the surface); over RCON: status, list, top with three chunks in order;
+#   - reload to the smoke rules (hoppers 4, cows 2, two entity rules with a high limit, short timers): the 3 cows counted before it
 #     are counted again at once, open an incident on one of them and close it when one is killed
 #     right after (and the recount passes find no drift),
 #     the recount opens an incident on the first hopper of a chunk at 30, and the starter
@@ -16,7 +16,10 @@
 #     filled, kept over an unload and a load with one alert, broken while the game is frozen
 #     (no close) and closed once it runs again; cows summoned,
 #     moved across a chunk border and killed; a named cow not counted, and a cow named after it
-#     was counted left out by the next recount; a command block minecart runs chunkquota status.
+#     was counted left out by the next recount; three cows on a lead (no incident), a tamed
+#     wolf, an item, an orb and an arrow not counted, the cows counted once their lead breaks; a
+#     mob ridden by PlainBot left out by the recount and counted again once it gets off; a command
+#     block minecart runs chunkquota status and is refused chunkquota reload.
 # Boot 2, Invoke-SmokeBrokenConfig: a config file with an error: status says the defaults are in
 # use, reload keeps them and status then says so too, and the file is left as it was; then a
 # config with unknown ids and tags, which reload and status name, and a datapack reload that
@@ -30,7 +33,9 @@ $smokeRules = @'
   "recount": {"seconds": 2},
   "rules": [
     {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 4},
-    {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 2}
+    {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 2},
+    {"name": "loose", "kind": "entities", "targets": ["minecraft:wolf", "minecraft:item", "minecraft:experience_orb", "minecraft:arrow"], "limit": 50},
+    {"name": "striders", "kind": "entities", "targets": ["minecraft:strider"], "limit": 50}
   ]
 }
 '@
@@ -167,13 +172,15 @@ function Invoke-SmokeStarterRules {
         $cz = $counts[$count][1]
         Invoke-SmokeRcon -Command "fill $cx 230 $cz $($cx + 9) 230 $($cz + $count / 10 - 1) minecraft:hopper" -Pattern "Successfully filled $count" | Out-Null
     }
+    # The vanilla teleport button of a chunk without an incident lands on its centre column's surface.
+    Invoke-SmokeRcon -Command "setblock $($counts[30][0] + 8) 240 $($counts[30][1] + 8) minecraft:stone" -Pattern 'Changed the block' | Out-Null
     $top = Invoke-SmokeRcon -Command 'chunkquota top hoppers' -Pattern '^\[Chunk Quota\] Top chunks for hoppers'
     $order = '(?s)hoppers 49/48.*hoppers 49/48.*chunk {0} {1}: hoppers 30/48.*chunk {2} {3}: hoppers 20/48.*chunk {4} {5}: hoppers 10/48' -f `
         ($counts[30][0] / 16), ($counts[30][1] / 16), ($counts[20][0] / 16), ($counts[20][1] / 16), ($counts[10][0] / 16), ($counts[10][1] / 16)
     if ($top -notmatch $order) { throw "top hoppers is not in ratio order: $top" }
     Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota top hoppers'
     Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat click: run_command /chunkquota tp $second\b"
-    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat click: run_command /execute in minecraft:overworld run tp @s $($counts[30][0] + 8) -?\d+ $($counts[30][1] + 8)\b"
+    Wait-JoinBotLog -Name 'StaffBot' -Pattern "chat click: run_command /execute in minecraft:overworld run tp @s $($counts[30][0] + 8) 241 $($counts[30][1] + 8)\b"
 
     Invoke-SmokeRcon -Command 'chunkquota status' -Pattern '(?s)^\[Chunk Quota\] Chunk Quota [^,]+, config ok.*7 rules, \d+ loaded chunks counted.*\d+ open, \d+ kept incidents' | Out-Null
     Invoke-SmokeRcon -Command 'chunkquota list' -Pattern "(?s)^\[Chunk Quota\] Incidents, page 1/\d+ .*#$second hoppers 49/48 .*#$id hoppers 49/48 " | Out-Null
@@ -197,7 +204,7 @@ function Invoke-SmokeReloadedRules {
     Write-SmokeConfig $smokeRules
     $offset = Get-SmokeLogOffset
     $debugOffset = (Get-SmokeDebugLogText).Length
-    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 2 rules' | Out-Null
+    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 4 rules' | Out-Null
     $keptCows = [int](Wait-SmokeLog -Offset $offset -Pattern '\[Chunk Quota\] #(\d+) cows 3/2 at minecraft:overworld 402[024] 201 4020, chunk 251 251').Groups[1].Value
     Invoke-SmokeRcon -Command 'kill @e[tag=cq_kept,limit=1]' -Pattern 'Killed' | Out-Null
     Wait-SmokeCount -X 4020 -Z 4020 -Rule 'cows' -Count 2
@@ -261,6 +268,47 @@ function Invoke-SmokeReloadedRules {
     Wait-SmokeCount -X 4088 -Z 4040 -Rule 'cows' -Count 0
     Write-Host '  a named cow was not counted, and a cow named after it was counted left the count at the recount'
 
+    # RULE-02: a summoned mob gets its saved lead like one loaded from disk, holder found at its
+    # first tick, after the mob is added; three leashed cows over the limit of 2 open no incident.
+    Invoke-SmokeRcon -Command 'fill 4080 200 4064 4095 205 4079 minecraft:air' -Pattern 'Successfully filled|No blocks were filled' | Out-Null
+    Invoke-SmokeRcon -Command 'setblock 4088 201 4072 minecraft:oak_fence' -Pattern 'Changed the block' | Out-Null
+    $offset = Get-SmokeLogOffset
+    foreach ($dz in 0, 2, 4) {
+        Invoke-SmokeRcon -Command "summon minecraft:cow 4086.5 201 $(4070 + $dz).5 {NoAI:1b,leash:[I;4088,201,4072]}" -Pattern 'Summoned' | Out-Null
+    }
+    Invoke-SmokeRcon -Command 'summon minecraft:wolf 4090.5 201 4066.5 {NoAI:1b,Owner:[I;1,2,3,4]}' -Pattern 'Summoned' | Out-Null
+    Invoke-SmokeRcon -Command 'summon minecraft:wolf 4092.5 201 4066.5 {NoAI:1b}' -Pattern 'Summoned' | Out-Null
+    Invoke-SmokeRcon -Command 'summon minecraft:item 4084.5 201 4068.5 {Item:{id:"minecraft:stone",count:1},PickupDelay:32767}' -Pattern 'Summoned' | Out-Null
+    Invoke-SmokeRcon -Command 'summon minecraft:experience_orb 4084.5 201 4070.5 {Value:1}' -Pattern 'Summoned' | Out-Null
+    Invoke-SmokeRcon -Command 'summon minecraft:arrow 4084.5 203 4074.5 {NoGravity:1b}' -Pattern 'Summoned' | Out-Null
+    Start-Sleep -Seconds 3
+    $leashedIncident = '\[Chunk Quota\] #\d+ cows 3/2 at minecraft:overworld \d+ 201 \d+, chunk 255 254'
+    if ((Get-ServerLogText $serverDir).Substring($offset) -match $leashedIncident) { throw "Cows on a lead opened an incident: $($matches[0])" }
+    $leashed = Get-SmokeCount 4086 4072 'cows'
+    if ($leashed -ne 0) { throw "Cows on a lead were counted: cows $leashed after a recount." }
+    $loose = Get-SmokeCount 4086 4072 'loose'
+    if ($loose -ne 1) { throw "loose gives $loose, expected 1: the wild wolf alone, not the tamed wolf, the item, the orb or the arrow." }
+    Invoke-SmokeRcon -Command 'kill @e[type=minecraft:leash_knot,x=4088,y=201,z=4072,distance=..2]' -Pattern 'Killed' | Out-Null
+    Wait-SmokeCount -X 4086 -Z 4072 -Rule 'cows' -Count 3
+    Wait-SmokeLog -Offset $offset -Pattern $leashedIncident | Out-Null
+    Invoke-SmokeRcon -Command 'kill @e[x=4080,y=190,z=4064,dx=16,dy=30,dz=16,type=!minecraft:player]' -Pattern 'Killed' | Out-Null
+    Write-Host '  cows on a lead, a tamed wolf, an item, an orb and an arrow were not counted, and the cows counted once their lead broke'
+
+    # A player riding a mob: the recount leaves the mob out, and counts it again once the player gets off.
+    $position = Invoke-SmokeRcon -Command 'data get entity PlainBot Pos' -Pattern 'entity data'
+    $coordinates = [regex]::Match($position, '\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]')
+    if (-not $coordinates.Success) { throw "No position in the answer: $position" }
+    $px = [int][Math]::Floor([double]::Parse($coordinates.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture))
+    $pz = [int][Math]::Floor([double]::Parse($coordinates.Groups[3].Value, [Globalization.CultureInfo]::InvariantCulture))
+    Invoke-SmokeRcon -Command 'execute at PlainBot run summon minecraft:strider ~ ~ ~ {NoAI:1b,Tags:["cq_ride"]}' -Pattern 'Summoned' | Out-Null
+    Wait-SmokeCount -X $px -Z $pz -Rule 'striders' -Count 1
+    Invoke-SmokeRcon -Command 'ride PlainBot mount @e[tag=cq_ride,limit=1]' -Pattern 'started riding' | Out-Null
+    Wait-SmokeCount -X $px -Z $pz -Rule 'striders' -Count 0
+    Invoke-SmokeRcon -Command 'ride PlainBot dismount' -Pattern 'stopped riding' | Out-Null
+    Wait-SmokeCount -X $px -Z $pz -Rule 'striders' -Count 1
+    Invoke-SmokeRcon -Command 'kill @e[tag=cq_ride]' -Pattern 'Killed' | Out-Null
+    Write-Host '  a mob ridden by a player left the count at the recount, and came back once the player got off'
+
     # A command block minecart is an entity source at op level 2: it runs the subcommands of that level.
     Invoke-SmokeRcon -Command 'setblock 4070 209 4070 minecraft:redstone_block' -Pattern 'Changed the block' | Out-Null
     Invoke-SmokeRcon -Command 'setblock 4070 210 4070 minecraft:activator_rail' -Pattern 'Changed the block' | Out-Null
@@ -270,8 +318,15 @@ function Invoke-SmokeReloadedRules {
         if ((Get-Date) -gt $deadline) { throw 'The command block minecart did not run chunkquota status in 10 s.' }
         Start-Sleep -Milliseconds 500
     }
+    Invoke-SmokeRcon -Command 'data merge entity @e[tag=cq_minecart,limit=1] {Command:"chunkquota reload"}' -Pattern 'Modified entity data' | Out-Null
+    $deadline = (Get-Date).AddSeconds(10)
+    while (($output = Invoke-SmokeRcon -Command 'data get entity @e[tag=cq_minecart,limit=1] LastOutput') -notmatch '"text":"reload".*command\.context\.here') {
+        if ($output -match 'Config reloaded') { throw "A command block minecart (op level 2) reloaded the config: $output" }
+        if ((Get-Date) -gt $deadline) { throw "The command block minecart was not refused chunkquota reload in 10 s: $output" }
+        Start-Sleep -Milliseconds 500
+    }
     Invoke-SmokeRcon -Command 'kill @e[tag=cq_minecart]' -Pattern 'Killed' | Out-Null
-    Write-Host '  a command block minecart ran chunkquota status'
+    Write-Host '  a command block minecart ran chunkquota status and was refused chunkquota reload (op level 3)'
 }
 
 function Invoke-SmokeQuota {
