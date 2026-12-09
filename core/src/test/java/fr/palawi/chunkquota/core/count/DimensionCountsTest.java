@@ -281,7 +281,7 @@ class DimensionCountsTest {
     }
 
     @Test
-    void aBlockRuleKeptByNameWithOtherTargetsCountsFromZeroAndKeepsItsOpenIncident() throws JsonException {
+    void aBlockRuleKeptByNameWithOtherTargetsCountsFromZeroAndItsIncidentWaitsForTheRecount() throws JsonException {
         overworld.chunkLoaded(CHUNK, counts(3, 0, 3, 0), 0);
         assertEquals(1, opened.size());
         Incident incident = opened.get(0);
@@ -290,12 +290,13 @@ class DimensionCountsTest {
                           {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:chest"], "limit": 2}
                         ]
                         """), "rules");
+        IncidentRegistry nextIncidents = incidents.reloaded(next, List.of(), 200, CLOSE_AFTER, 1, closed -> fail());
         List<Incident> openedAfter = new ArrayList<>();
         ChunkCounter<GameFacts.Type, GameFacts.Type> reloaded = counter.reloaded(
                 next,
                 next.matcher(RuleKind.BLOCKS, facts),
                 next.matcher(RuleKind.ENTITIES, facts),
-                incidents.reloaded(next, List.of(), 200, CLOSE_AFTER, 1, closed -> fail("closed " + closed)),
+                nextIncidents,
                 List.of(),
                 openedAfter::add);
         DimensionCounts<GameFacts.Type, GameFacts.Type> after = reloaded.dimension(OVERWORLD);
@@ -304,8 +305,16 @@ class DimensionCountsTest {
         after.blockChanged(CHUNK, new int[0], chest, 1, 70, 1, 2);
         after.blockChanged(CHUNK, new int[0], chest, 2, 70, 1, 2);
         assertEquals(2, after.count(CHUNK, 0));
+        nextIncidents.tick(3 + CLOSE_AFTER, closed -> fail("closed before the recount: " + closed));
         assertTrue(incident.open(), "the rule is known by its name, so its incident stays open");
-        assertEquals(List.of(), openedAfter, "two chests are not over the limit of 2");
+        assertEquals(3, incident.count(), "the incident keeps its count until the recount");
+        assertEquals(List.of(), openedAfter);
+
+        after.recounted(CHUNK, new int[] {2}, null, 4 + CLOSE_AFTER);
+        assertEquals(2, incident.count());
+        List<Incident> closed = new ArrayList<>();
+        nextIncidents.tick(4 + 2 * CLOSE_AFTER, closed::add);
+        assertEquals(List.of(incident), closed, "two chests are not over the limit of 2");
     }
 
     @Test

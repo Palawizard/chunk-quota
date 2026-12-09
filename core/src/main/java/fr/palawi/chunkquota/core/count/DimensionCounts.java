@@ -217,6 +217,7 @@ public final class DimensionCounts<B, E> {
         if (ignored || !loaded.contains(chunk)) {
             return false;
         }
+        counter.incidents.recounted(id, chunk);
         boolean drift = blocks.set(chunk, masked(blockCounts, blockRulesHere));
         for (int rule : blockRulesHere) {
             report(chunk, rule, blocks.count(chunk, rule), tick, null);

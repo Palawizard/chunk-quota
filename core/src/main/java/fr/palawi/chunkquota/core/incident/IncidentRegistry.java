@@ -1,6 +1,7 @@
 package fr.palawi.chunkquota.core.incident;
 
 import fr.palawi.chunkquota.core.rules.Rule;
+import fr.palawi.chunkquota.core.rules.RuleKind;
 import fr.palawi.chunkquota.core.rules.RuleSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
@@ -39,7 +40,9 @@ public final class IncidentRegistry {
      * Takes a new count of a rule in a chunk. The band calls it when a count changes, when the
      * chunk loads (for its block rules, so an incident whose blocks are gone can close) and at
      * each recount. Between {@link #unloaded} and {@link #loaded}, the counts of an open incident's chunk
-     * are ignored: the removals of an unload would otherwise start its countdown.
+     * are ignored: the removals of an unload would otherwise start its countdown. So are those of an
+     * incident whose block rule a reload gave other targets, until its chunk loads or is recounted
+     * ({@link #recounted}): its block counts start from zero.
      *
      * @return the incident this count opened, or null; the band sets its position
      */
@@ -49,7 +52,7 @@ public final class IncidentRegistry {
         Incident[] byRule = chunks == null ? null : chunks.get(chunk);
         Incident current = byRule == null ? null : byRule[rule];
         if (current != null) {
-            if (current.chunkUnloaded) {
+            if (current.chunkUnloaded || current.blocksStale) {
                 return null;
             }
             current.count(count);
@@ -93,6 +96,16 @@ public final class IncidentRegistry {
         for (Incident incident : openIn(dimension, chunk)) {
             if (incident != null) {
                 incident.chunkUnloaded = false;
+                incident.blocksStale = false;
+            }
+        }
+    }
+
+    /** The chunk is recounted; called before its fresh counts are given. */
+    public void recounted(String dimension, long chunk) {
+        for (Incident incident : openIn(dimension, chunk)) {
+            if (incident != null) {
+                incident.blocksStale = false;
             }
         }
     }
@@ -108,7 +121,9 @@ public final class IncidentRegistry {
      * incident follows its rule by name to its new index and limit, and its close countdown starts
      * or stops against the new limit. It closes when the new config has no rule of that name and
      * kind, or when that rule no longer counts in its dimension (out of the rule's dimensions, or
-     * the dimension ignored), since no count would reach it any more.
+     * the dimension ignored), since no count would reach it any more. When the rule counts blocks
+     * and its targets changed, the incident keeps its count and its countdown stays stopped until
+     * its chunk loads or is recounted.
      *
      * @param closed told of each incident closed this way, to log it
      */
@@ -134,7 +149,11 @@ public final class IncidentRegistry {
                 } else {
                     int limit = newRules.get(index).limit();
                     incident.rekey(index, limit);
-                    if (!incident.chunkUnloaded) {
+                    incident.blocksStale = old.kind() == RuleKind.BLOCKS
+                            && !newRules.get(index).targets().equals(old.targets());
+                    if (incident.blocksStale) {
+                        incident.underSinceTick = -1;
+                    } else if (!incident.chunkUnloaded) {
                         if (incident.count() > limit) {
                             incident.underSinceTick = -1;
                         } else if (incident.underSinceTick < 0) {
