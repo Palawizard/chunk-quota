@@ -266,6 +266,35 @@ public final class DimensionCounts<B, E> {
         return -1;
     }
 
+    /**
+     * The first rule that a placement of several blocks would put over its limit in the chunk
+     * (DENY-02), or -1: {@code added} holds the rules of each block placed (both halves of a door
+     * or a bed), {@code replaced} those of each block they replace. A rule only goes up by the
+     * blocks it gains.
+     */
+    public int overWith(long chunk, int[][] added, int[][] replaced) {
+        for (int[] part : added) {
+            for (int rule : part) {
+                int gained = occurrences(added, rule) - occurrences(replaced, rule);
+                if (gained > 0
+                        && count(chunk, rule) + gained > counter.rules.get(rule).limit()) {
+                    return rule;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int occurrences(int[][] parts, int rule) {
+        int found = 0;
+        for (int[] part : parts) {
+            if (contains(part, rule)) {
+                found++;
+            }
+        }
+        return found;
+    }
+
     private static boolean contains(int[] rules, int rule) {
         for (int r : rules) {
             if (r == rule) {
