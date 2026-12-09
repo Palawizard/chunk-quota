@@ -29,6 +29,17 @@ class EntityAddTrackerTest {
     }
 
     @Test
+    void anAddDuringACommandComesFromTheCommandUnlessItIsATeleport() {
+        tracker.enterCommand();
+        assertEquals(EntityAddSource.COMMAND, tracker.sourceOf(false));
+        tracker.enterTeleport();
+        assertEquals(EntityAddSource.TELEPORT, tracker.sourceOf(false));
+        tracker.exitTeleport();
+        tracker.exitCommand();
+        assertEquals(EntityAddSource.NEW, tracker.sourceOf(false));
+    }
+
+    @Test
     void nestedCallsEndWithTheOuterOne() {
         tracker.enterWorldGeneration();
         tracker.enterWorldGeneration();
@@ -43,6 +54,7 @@ class EntityAddTrackerTest {
         assertFalse(tracker.clearLeftMarks());
         tracker.enterTeleport();
         tracker.enterWorldGeneration();
+        tracker.enterCommand();
         assertTrue(tracker.clearLeftMarks());
         assertEquals(EntityAddSource.NEW, tracker.sourceOf(false));
         assertFalse(tracker.clearLeftMarks());

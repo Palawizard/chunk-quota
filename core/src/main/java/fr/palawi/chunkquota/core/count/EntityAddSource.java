@@ -7,6 +7,7 @@ public enum EntityAddSource {
     DISK,
     WORLD_GENERATION,
     TELEPORT,
+    COMMAND,
     NEW;
 
     public String id() {

@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "BlockItemMixin",
+    "CommandExecutionMixin",
     "CommandsMixin",
     "EntityMixin",
     "EntitySectionCallbackMixin",

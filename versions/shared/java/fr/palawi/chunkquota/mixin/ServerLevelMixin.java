@@ -15,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Marks the adds of an entity that arrives through a portal or a cross-dimension teleport, and
- * clears at the start of each level tick, where no add is running, the marks left by a teleport or
- * a world generation that ended with an exception.
+ * clears at the start of each level tick, where no add is running, the marks left by a teleport, a
+ * world generation or a command that ended with an exception.
  */
 @Mixin(ServerLevel.class)
 abstract class ServerLevelMixin {
@@ -37,8 +37,8 @@ abstract class ServerLevelMixin {
     private void chunkquota$clearLeftMarks(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
         if (EntityAdds.TRACKER.clearLeftMarks()) {
             chunkquota$LOGGER.warn(
-                    "[{}] a teleport or a world generation ended with an exception; the entities it"
-                            + " added were taken as such until this tick",
+                    "[{}] a teleport, a world generation or a command ended with an exception; the"
+                            + " entities added since were taken as coming from it until this tick",
                     ModInfo.MOD_ID);
         }
     }
