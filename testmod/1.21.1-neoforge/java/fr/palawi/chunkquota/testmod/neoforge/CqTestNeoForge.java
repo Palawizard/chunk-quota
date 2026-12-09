@@ -1,0 +1,94 @@
+package fr.palawi.chunkquota.testmod.neoforge;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Block;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Dev-only helpers for the smoke test, as the {@code /cqtest} command:
+ *
+ * <ul>
+ *   <li>{@code id entity|item|block <id>} answers the protocol id the join bot logs for that entity
+ *       type, item or block (its default state);
+ *   <li>{@code actionbar <player> <text>} sends the text to that player's action bar as a mod does,
+ *       through the overlay flag of a system message.
+ * </ul>
+ */
+@Mod("cqtest")
+public final class CqTestNeoForge {
+    private static final Logger LOGGER = LoggerFactory.getLogger("cqtest");
+
+    public CqTestNeoForge() {
+        NeoForge.EVENT_BUS.addListener(CqTestNeoForge::onRegisterCommands);
+        LOGGER.info("[cqtest] loaded on neoforge 1.21.1");
+    }
+
+    private static void onRegisterCommands(RegisterCommandsEvent event) {
+        CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
+        dispatcher.register(Commands.literal("cqtest")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("id")
+                        .then(idOf("entity", BuiltInRegistries.ENTITY_TYPE))
+                        .then(idOf("item", BuiltInRegistries.ITEM))
+                        .then(Commands.literal("block")
+                                .then(Commands.argument("id", ResourceLocationArgument.id())
+                                        .executes(CqTestNeoForge::blockStateId))))
+                .then(Commands.literal("actionbar")
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .then(Commands.argument("text", StringArgumentType.greedyString())
+                                        .executes(CqTestNeoForge::actionBar)))));
+    }
+
+    private static <T> LiteralArgumentBuilder<CommandSourceStack> idOf(String kind, Registry<T> registry) {
+        return Commands.literal(kind)
+                .then(Commands.argument("id", ResourceLocationArgument.id()).executes(context -> {
+                    ResourceLocation id = ResourceLocationArgument.getId(context, "id");
+                    if (!registry.containsKey(id)) {
+                        return unknown(context, kind, id);
+                    }
+                    return answer(context, kind + " " + id + " " + registry.getId(registry.get(id)));
+                }));
+    }
+
+    private static int blockStateId(CommandContext<CommandSourceStack> context) {
+        ResourceLocation id = ResourceLocationArgument.getId(context, "id");
+        if (!BuiltInRegistries.BLOCK.containsKey(id)) {
+            return unknown(context, "block", id);
+        }
+        Block block = BuiltInRegistries.BLOCK.get(id);
+        return answer(context, "block " + id + " " + Block.getId(block.defaultBlockState()));
+    }
+
+    private static int actionBar(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = EntityArgument.getPlayer(context, "player");
+        player.displayClientMessage(Component.literal(StringArgumentType.getString(context, "text")), true);
+        return answer(context, "actionbar sent to " + player.getGameProfile().getName());
+    }
+
+    private static int answer(CommandContext<CommandSourceStack> context, String text) {
+        context.getSource().sendSuccess(() -> Component.literal(text), false);
+        return 1;
+    }
+
+    private static int unknown(CommandContext<CommandSourceStack> context, String kind, ResourceLocation id) {
+        context.getSource().sendFailure(Component.literal("Unknown " + kind + " " + id));
+        return 0;
+    }
+}

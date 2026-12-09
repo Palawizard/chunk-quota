@@ -39,6 +39,18 @@ public final class AlertGate {
     }
 
     /**
+     * The gate for a reloaded config: the folded lines and the lines of the last minute go on, so
+     * the server-wide cap holds over a reload; the cooldowns per chunk and rule start over, since
+     * the rule indexes change.
+     */
+    public AlertGate reloaded(int newCooldownTicks, int newMaxLinesPerMinute) {
+        AlertGate next = new AlertGate(newCooldownTicks, newMaxLinesPerMinute);
+        next.sentTicks.addAll(sentTicks);
+        next.folded = folded;
+        return next;
+    }
+
+    /**
      * Decides for one alert line about a chunk and rule.
      *
      * @param action whether the line reports an action, which the cooldown never holds back

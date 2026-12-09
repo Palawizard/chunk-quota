@@ -31,6 +31,26 @@ sourceSets {
     }
 }
 
+// Dev-only test mod (docs/TESTING.md): its own source set and JAR under build/testmod, never in
+// build/libs, so it cannot reach a release.
+def testmodDir = rootProject.file("../../testmod/${project.minecraft_version}-${project.loader_name}")
+
+sourceSets {
+    testmod {
+        java.srcDirs = [new File(testmodDir, 'java')]
+        resources.srcDirs = [new File(testmodDir, 'resources')]
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+}
+
+def testmodJar = tasks.register('testmodJar', Jar) {
+    from sourceSets.testmod.output
+    archiveFileName = "cqtest-${project.minecraft_version}-${project.loader_name}.jar"
+    destinationDirectory = layout.buildDirectory.dir('testmod')
+}
+
+tasks.named('build') { dependsOn testmodJar }
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release = javaRelease

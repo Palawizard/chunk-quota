@@ -11,9 +11,9 @@ public final class Incident {
     private final int id;
     private final String dimension;
     private final long chunk;
-    private final int rule;
+    private int rule;
     private final String ruleName;
-    private final int limit;
+    private int limit;
     private final long openedTick;
     private final List<String> actions = new ArrayList<>();
     private Position position;
@@ -21,6 +21,7 @@ public final class Incident {
     private long closedTick = -1;
     long underSinceTick = -1;
     boolean chunkUnloaded;
+    boolean blocksStale;
 
     Incident(int id, String dimension, long chunk, int rule, String ruleName, int limit, int count, long openedTick) {
         this.id = id;
@@ -46,7 +47,7 @@ public final class Incident {
         return chunk;
     }
 
-    /** The rule's index in the rule set in use when the incident opened. */
+    /** The rule's index in the rule set in use. */
     public int rule() {
         return rule;
     }
@@ -88,6 +89,12 @@ public final class Incident {
     /** The tick it closed, or -1 while open. */
     public long closedTick() {
         return closedTick;
+    }
+
+    /** The config was reloaded: the rule has this index and limit now. */
+    void rekey(int rule, int limit) {
+        this.rule = rule;
+        this.limit = limit;
     }
 
     void close(long tick) {

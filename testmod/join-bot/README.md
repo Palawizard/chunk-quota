@@ -1,6 +1,17 @@
 # Join bot
 
-Dev-only headless client used by the production smoke test (`scripts/prod-smoke.ps1`). It logs in to an offline-mode server as a vanilla client, joins the world, answers keep-alives and teleports, prints the system messages it receives, uses its held item on the block under it when a system message contains `joinbot:use-item-below`, and reports how the join ended. It never ships in a mod JAR.
+Dev-only headless client used by the production smoke test (`scripts/prod-smoke.ps1`). It logs in to an offline-mode server as a vanilla client, joins the world, answers keep-alives and teleports, and reports how the join ended. It never ships in a mod JAR.
+
+It logs one line for each of:
+
+- a system message (`chat: <text>`) or an action bar message (`actionbar: <text>`), followed by the click events (`chat click: run_command /chunkquota tp 4`) and hover texts (`chat hover: <text>`) of its parts;
+- an entity added (`entity add <id> type <type id> at <x> <y> <z>`) or removed (`entity remove <id>...`);
+- a block update, alone or in a section update (`block <x> <y> <z> state <state id>`);
+- an inventory slot update (`slot container <id> slot <n> item <item id> count <n>`).
+
+Type, item and block state ids are protocol ids; the test mod (`/cqtest id`) gives them. These packets are decoded for protocol 767 (1.21.1) only.
+
+A system message asks it to act: `joinbot:use-item-below` uses the held item on the top of the block under it, and `joinbot:run <command>` runs the command as this player, with this player's permissions.
 
 Build and run it with any JDK 17 or later:
 

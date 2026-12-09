@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.palawi.chunkquota.core.config.Json;
+import fr.palawi.chunkquota.core.config.JsonException;
 import fr.palawi.chunkquota.core.count.ChunkKeys;
 import fr.palawi.chunkquota.core.rules.RuleSet;
 import java.util.ArrayList;
@@ -31,6 +33,13 @@ class IncidentRegistryTest {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static RuleSet rulesWithHopperLimit(int limit) throws JsonException {
+        return RuleSet.read(Json.parse("""
+                [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": %d},
+                 {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 30}]
+                """.formatted(limit)), "rules");
     }
 
     private final IncidentRegistry registry = new IncidentRegistry(rules(), 200, CLOSE_AFTER);
@@ -213,5 +222,115 @@ class IncidentRegistryTest {
         incident.addAction("removed 8 hoppers");
         assertEquals("120 64 -340", incident.position().toString());
         assertEquals(List.of("removed 8 hoppers"), incident.actions());
+    }
+
+    private static RuleSet reloadedRules() {
+        try {
+            return RuleSet.read(Json.parse("""
+                            [{"name": "chests", "kind": "blocks", "targets": ["minecraft:chest"], "limit": 4},
+                             {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 40},
+                             {"name": "cows", "kind": "blocks", "targets": ["minecraft:cow_spawn_egg"], "limit": 1}]
+                            """), "rules");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void aReloadKeepsTheIncidentsOfARuleByName() {
+        Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        IncidentRegistry next = registry.reloaded(reloadedRules(), List.of(), 200, CLOSE_AFTER, 10, closed::add);
+        assertTrue(hoppers.open());
+        assertEquals(1, hoppers.rule());
+        assertEquals(40, hoppers.limit());
+        assertSame(hoppers, next.get(hoppers.id()));
+        assertNull(next.update(OVERWORLD, CHUNK, 1, 41, 20));
+        assertEquals(41, hoppers.count());
+        next.update(OVERWORLD, CHUNK, 1, 40, 30);
+        next.tick(30 + CLOSE_AFTER, closed::add);
+        assertEquals(List.of(hoppers), closed);
+        assertEquals(2, next.update(OVERWORLD, CHUNK, 0, 5, 40).id());
+    }
+
+    @Test
+    void aReloadClosesTheIncidentsOfARuleGoneOrOfAnotherKind() {
+        Incident cows = registry.update(OVERWORLD, CHUNK, COWS, 31, 0);
+        IncidentRegistry next = registry.reloaded(reloadedRules(), List.of(), 200, CLOSE_AFTER, 10, closed::add);
+        assertFalse(cows.open());
+        assertEquals(10, cows.closedTick());
+        assertEquals(List.of(cows), closed);
+        assertEquals(0, next.openCount());
+        assertSame(cows, next.get(cows.id()));
+    }
+
+    @Test
+    void aReloadClosesTheIncidentsOfARuleRemoved() throws Exception {
+        Incident cows = registry.update(OVERWORLD, CHUNK, COWS, 31, 0);
+        RuleSet hoppersOnly = RuleSet.read(Json.parse("""
+                [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 32}]
+                """), "rules");
+        IncidentRegistry next = registry.reloaded(hoppersOnly, List.of(), 200, CLOSE_AFTER, 10, closed::add);
+        assertFalse(cows.open());
+        assertEquals(10, cows.closedTick());
+        assertEquals(List.of(cows), closed);
+        assertEquals(0, next.openCount());
+    }
+
+    @Test
+    void aReloadClosesTheIncidentsOfADimensionTheRuleNoLongerCountsIn() throws Exception {
+        Incident overworld = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        Incident nether = registry.update(NETHER, CHUNK, HOPPERS, 33, 0);
+        RuleSet netherOnly = RuleSet.read(Json.parse("""
+                [{"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 32,
+                  "dimensions": ["minecraft:the_nether"]}]
+                """), "rules");
+        IncidentRegistry next = registry.reloaded(netherOnly, List.of(), 200, CLOSE_AFTER, 10, closed::add);
+        assertFalse(overworld.open());
+        assertTrue(nether.open());
+        next.reloaded(netherOnly, List.of(NETHER), 200, CLOSE_AFTER, 20, closed::add);
+        assertFalse(nether.open());
+        assertEquals(List.of(overworld, nether), closed);
+    }
+
+    @Test
+    void aReloadStartsOrStopsTheCloseCountdownAgainstTheNewLimit() throws JsonException {
+        Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 30, 100);
+        RuleSet lower = rulesWithHopperLimit(20);
+        IncidentRegistry next = registry.reloaded(lower, List.of(), 200, 10, 110, closed::add);
+        next.tick(100 + CLOSE_AFTER, closed::add);
+        assertTrue(hoppers.open(), "30 is over the new limit of 20");
+
+        IncidentRegistry raised = next.reloaded(rulesWithHopperLimit(40), List.of(), 200, 10, 200, closed::add);
+        raised.tick(209, closed::add);
+        assertTrue(hoppers.open());
+        raised.tick(210, closed::add);
+        assertFalse(hoppers.open(), "30 is under the new limit of 40 since the reload");
+    }
+
+    @Test
+    void aReloadThatRaisesTheLimitOfAnUnloadedChunkStartsNoCountdown() throws JsonException {
+        Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        registry.unloaded(OVERWORLD, CHUNK);
+        IncidentRegistry raised = registry.reloaded(rulesWithHopperLimit(40), List.of(), 200, 10, 100, closed::add);
+        raised.tick(100 + 10 * CLOSE_AFTER, closed::add);
+        assertTrue(hoppers.open(), "the chunk is unloaded, so its count is not known");
+        raised.loaded(OVERWORLD, CHUNK);
+        raised.update(OVERWORLD, CHUNK, HOPPERS, 33, 20_000);
+        raised.tick(20_009, closed::add);
+        assertTrue(hoppers.open());
+        raised.tick(20_010, closed::add);
+        assertFalse(hoppers.open(), "33 is under the new limit of 40 once the chunk is back");
+    }
+
+    @Test
+    void findsTheOpenIncidentOfARuleInAChunk() {
+        Incident hoppers = registry.update(OVERWORLD, CHUNK, HOPPERS, 33, 0);
+        assertSame(hoppers, registry.openIncident(OVERWORLD, CHUNK, HOPPERS));
+        assertNull(registry.openIncident(OVERWORLD, CHUNK, COWS));
+        assertNull(registry.openIncident(NETHER, CHUNK, HOPPERS));
+        registry.update(OVERWORLD, CHUNK, HOPPERS, 0, 1);
+        tick(1 + CLOSE_AFTER);
+        assertNull(registry.openIncident(OVERWORLD, CHUNK, HOPPERS));
     }
 }

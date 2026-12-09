@@ -99,4 +99,24 @@ class ChunkTalliesTest {
         assertEquals(0, tallies.count(HOME, 0));
         assertTrue(tallies.chunks().isEmpty());
     }
+
+    @Test
+    void remappedMovesTheKeptCountsAndDropsTheOthers() {
+        tallies.set(HOME, new int[] {3, 5, 7});
+        tallies.add(EAST, new int[] {1}, 2);
+        ChunkTallies next = tallies.remapped(new int[] {1, -1, 0}, 2);
+        assertEquals(7, next.count(HOME, 0));
+        assertEquals(3, next.count(HOME, 1));
+        assertFalse(next.chunks().contains(EAST));
+        assertThrows(IllegalArgumentException.class, () -> tallies.remapped(new int[] {0}, 2));
+    }
+
+    @Test
+    void givesTheChunksWithACountOfARule() {
+        tallies.add(HOME, new int[] {0}, 3);
+        tallies.add(EAST, new int[] {1}, 2);
+        java.util.Map<Long, Integer> seen = new java.util.HashMap<>();
+        tallies.forEachCount(0, seen::put);
+        assertEquals(java.util.Map.of(HOME, 3), seen);
+    }
 }

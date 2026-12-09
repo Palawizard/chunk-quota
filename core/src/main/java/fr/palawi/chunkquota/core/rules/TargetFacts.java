@@ -15,4 +15,10 @@ public interface TargetFacts<K> {
 
     /** Whether the key is in a group of its rule kind ({@link RuleKind#groups()}). */
     boolean inGroup(K key, String group);
+
+    /** Whether the registry of this kind holds the id. */
+    boolean knownId(String id);
+
+    /** Whether the tag {@code namespace:path} (no {@code #}) exists for this kind. */
+    boolean knownTag(String tag);
 }

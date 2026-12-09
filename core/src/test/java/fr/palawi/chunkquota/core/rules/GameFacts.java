@@ -86,9 +86,29 @@ public final class GameFacts {
         return type;
     }
 
-    /** Facts as a band gives them, counting how often the matcher asks for each key. */
+    /**
+     * Facts as a band gives them, counting how often the matcher asks for each key. The ids and tags
+     * it knows are those of blocks and entity types, or of one of them as a band's registry gives.
+     */
     public static final class Facts implements TargetFacts<Type> {
         public final Map<Type, Integer> asked = new IdentityHashMap<>();
+        private final List<Map<String, Type>> registries;
+
+        public Facts() {
+            this(List.of(BLOCKS, ENTITY_TYPES));
+        }
+
+        private Facts(List<Map<String, Type>> registries) {
+            this.registries = registries;
+        }
+
+        public static Facts blocks() {
+            return new Facts(List.of(BLOCKS));
+        }
+
+        public static Facts entities() {
+            return new Facts(List.of(ENTITY_TYPES));
+        }
 
         @Override
         public String id(Type key) {
@@ -104,6 +124,18 @@ public final class GameFacts {
         @Override
         public boolean inGroup(Type key, String group) {
             return group.equals("block_entities") ? key.blockEntity() : group.equals(key.category());
+        }
+
+        @Override
+        public boolean knownId(String id) {
+            return registries.stream().anyMatch(types -> types.containsKey(id));
+        }
+
+        @Override
+        public boolean knownTag(String tag) {
+            return registries.stream()
+                    .flatMap(types -> types.values().stream())
+                    .anyMatch(type -> type.tags().contains(tag));
         }
     }
 }

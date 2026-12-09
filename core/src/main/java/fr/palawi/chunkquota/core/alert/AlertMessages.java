@@ -61,17 +61,17 @@ public final class AlertMessages {
                 new Part(text, Color.WHITE, new Click(ClickAction.RUN_COMMAND, "/" + ModInfo.MOD_ID + " list"), null)));
     }
 
-    private static String summary(Incident incident) {
+    static String summary(Incident incident) {
         return "#" + incident.id() + " " + incident.ruleName() + " " + incident.count() + "/" + incident.limit();
     }
 
-    private static String where(Incident incident) {
+    static String where(Incident incident) {
         return incident.position() == null
                 ? chunk(incident)
                 : incident.position().toString();
     }
 
-    private static String chunk(Incident incident) {
+    static String chunk(Incident incident) {
         return "chunk " + ChunkKeys.x(incident.chunk()) + " " + ChunkKeys.z(incident.chunk());
     }
 
@@ -95,7 +95,7 @@ public final class AlertMessages {
         return out.toString();
     }
 
-    private static Part button(String text, String subcommand, Incident incident, String hover) {
+    static Part button(String text, String subcommand, Incident incident, String hover) {
         String command = "/" + ModInfo.MOD_ID + " " + subcommand + " " + incident.id();
         return new Part(text, Color.AQUA, new Click(ClickAction.RUN_COMMAND, command), hover);
     }

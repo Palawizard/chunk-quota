@@ -11,6 +11,7 @@ versions/
   common-<mc>/java/           code compiled into the bands of one Minecraft version
   <mc>-<loader>/              one standalone Gradle project per band and loader
 testmod/join-bot/             headless vanilla client used by the smoke test
+testmod/<mc>-<loader>/        dev-only test mod (cqtest) installed by the smoke test, per band
 scripts/                      build, smoke and check scripts (PowerShell 5.1 and 7)
 ```
 
@@ -20,20 +21,22 @@ Each band project adds `core/src/main/java`, `versions/shared/java` and its `ver
 
 | Package | Where | Holds |
 |---|---|---|
-| `fr.palawi.chunkquota.core` | `core/` | logic with no Minecraft class: today the mod identity and its log and command lines |
+| `fr.palawi.chunkquota.core` | `core/` | logic with no Minecraft class: the mod identity and its log and command lines, the permission nodes |
 | `fr.palawi.chunkquota.core.config` | `core/` | the config file and its small JSON reader and writer, copied from the maintainer's mod Chunk Pruner |
 | `fr.palawi.chunkquota.core.rules` | `core/` | rules read from the config, their matching and its cache, the exemption model |
-| `fr.palawi.chunkquota.core.count` | `core/` | chunk keys, tallies per chunk and rule, palette count aggregation, recount schedule |
+| `fr.palawi.chunkquota.core.count` | `core/` | chunk keys, tallies per chunk and rule, the counts of each dimension and the incidents they feed, palette count aggregation, recount schedule |
 | `fr.palawi.chunkquota.core.incident` | `core/` | incidents and their registry |
 | `fr.palawi.chunkquota.core.alert` | `core/` | the alert line model, its texts, and the cooldown and server-wide cap |
 | `fr.palawi.chunkquota.core.action` | `core/` | the removal order and the action caps |
-| `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the `/chunkquota` command, `Game` (calls whose signature differs between Minecraft versions) |
-| `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins, listed in `chunkquota.mixins.json` |
-| `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint |
+| `fr.palawi.chunkquota.mc` | `versions/shared`, `versions/common-<mc>` | code that uses Minecraft classes: mod state, the server run's state and its counting (`QuotaServer`, `ChunkScan`), staff alerts (`StaffAlerts`), the `/chunkquota` subcommands (`QuotaCommands`), the permission check given by the loader, the target facts of blocks and entity types, `Game` (calls whose signature differs between Minecraft versions) |
+| `fr.palawi.chunkquota.mixin` | `versions/shared` | mixins and accessor mixins, listed in `chunkquota.mixins.json` |
+| `fr.palawi.chunkquota.<loader>` | band folder | the loader entrypoint and its permission check |
 
 ## Startup and command
 
-The loader builds the entrypoint (`ChunkQuotaNeoForge`), which passes the mod version to `ChunkQuotaMod` and logs `[chunkquota] loaded on <loader>, band <band>`. `CommandsMixin` injects at the end of the `Commands` constructor and registers `/chunkquota` on the dispatcher, the same way on every loader.
+The loader builds the entrypoint (`ChunkQuotaNeoForge`), which passes the mod version, the loader's config folder and its permission check to `ChunkQuotaMod` and logs `[chunkquota] loaded on <loader>, band <band>`. `CommandsMixin` injects at the end of the `Commands` constructor and registers `/chunkquota` on the dispatcher, the same way on every loader.
+
+`MinecraftServerMixin` makes the server run's state, `QuotaServer`, at the head of `MinecraftServer.loadLevel`, before any level loads a chunk: it reads the config with `Config.startup` (an error, a write failure of the defaults included, is logged and the defaults are used), builds the matchers, the incident registry and the recount schedule, ticks them at the head of `tickServer`, and drops them at the end of `stopServer`. `ReloadableServerResourcesMixin` clears the matcher caches after `updateRegistryTags`, which a datapack reload runs. The hooks call `QuotaServer` only on the server thread; a change made from another thread is fixed by the next recount.
 
 ## Game hooks
 
@@ -53,7 +56,7 @@ Facts seen in the spike: `/give` adds an item entity and discards it at once; pl
 
 ## Rules
 
-`RuleSet.read` turns the parsed `rules` list into `Rule` records; a rule's index in the list is its index everywhere else (tallies, incidents). A target is an id or a tag with its namespace, or a plain word naming a group of the rule's kind: a mob category for entity rules, `block_entities` for block rules. The band gives what the game knows about a block state or an entity type through `TargetFacts` (id, tag membership, group). `RuleMatcher` keeps, per block state or entity type, the indexes of the rules it matches, in a fastutil identity map; it is cleared on a datapack reload, and a config reload builds a new one. A rule's dimensions are checked by the caller, so one cache serves every dimension. `Exemption` gives the first `RULE-02` reason an entity is left out; the band passes the facts and asks again at each recount and before each removal.
+`RuleSet.read` turns the parsed `rules` list into `Rule` records; a rule's index in the list is its index everywhere else (tallies, incidents). A target is an id or a tag with its namespace, or a plain word naming a group of the rule's kind: a mob category for entity rules, `block_entities` for block rules. The band gives what the game knows about a block state or an entity type through `TargetFacts` (id, tag membership, group). `RuleMatcher` keeps, per block state or entity type, the indexes of the rules it matches, in a fastutil identity map; it is cleared on a datapack reload, and a config reload builds a new one. A rule's dimensions are checked by the caller, so one cache serves every dimension. `RuleSet.unknownTargets` lists the ids the game's registries do not hold and the tags no block or entity type carries (a typo, a mod not installed, a datapack disabled; the band asks the holders, since a registry keeps a tag that a datapack reload dropped): `QuotaServer` logs them as a warning when it reads the config and again after each datapack reload, which may change the tags, and `status` and the `reload` answer name them, since such a target matches nothing; a dimension name is not checked, as the config is read before the levels exist. `Exemption` gives the first `RULE-02` reason an entity is left out; the band passes the facts and asks again at each recount and before each removal.
 
 The matching tests run on `core/src/test/resources/target-facts-1.21.1-neoforge.json`: real ids, tags (nested tags resolved), mob categories and block entity holders of a few types, taken from the NeoForge 21.1.268 sources and data.
 
@@ -63,11 +66,45 @@ The matching tests run on `core/src/test/resources/target-facts-1.21.1-neoforge.
 
 The aggregation test runs on `core/src/test/resources/chunk-251-251-1.21.1.json`: the palette states and counts of every section of one chunk of the smoke test world, read from its region file.
 
+`ChunkCounter` holds a `DimensionCounts` per dimension, which narrows the matcher's rule indexes to the rules that apply there (`Rule.appliesIn`; none in a dimension of `dimensions.ignored`) and gives each new count to the incident registry. In the band, `QuotaServer` keeps the `DimensionCounts` of each level and feeds it from the game hooks:
+
+- chunk load (`LevelChunk.setLoaded(true)`): block counts from `PalettedContainer.count` on each section whose palette may hold a matching state (`LevelChunkSection.maybeHas`); the registry hears of the load first;
+- block change: the rules of the old and new states, and nothing more when both match the same rules (two cache lookups for most changes);
+- entity add, chunk change and removal: each entity keeps, in a field added by `EntityMixin`, the rules and the chunk it was counted for, so its move or removal takes back exactly what its add gave, even after it was named or tamed. Exempt entities (`RULE-02`) are not counted.
+
+Entities unload apart from their chunk: a chunk at the edge of the loaded area keeps its blocks and saves its entities. An entity that unloads therefore leaves the counts without telling the incidents, and a chunk load gives the incidents its block counts only, so an entity incident keeps the count measured while its entities were there and cannot close because they were saved. On NeoForge, entities added through `addEntityWithoutEvent` (players, and mods that skip the join event) are not seen at their add; the recount counts them.
+
+The recount (`RecountSchedule`) goes over the loaded chunks of every level: blocks from the palettes again, and, when the chunk's entities are loaded (`ServerLevel.areEntitiesLoaded`), every entity of its entity sections, read through accessor mixins, with its exemption checked again and its field set again. A chunk whose counts differed is logged at debug level, then one line at the end of each pass. An incident opened without a position waits in `UnplacedIncidents` (core). When it opened at a chunk load or a recount, it gets the first block of its rule in that chunk, lowest section first, or the first entity counted for it (`CNT-04`). A lower count can also open one, after a reload that lowered a limit and before the recount reaches the chunk: it is placed the same way in its own chunk at the next tick, out of the removal hooks. Every opened and closed incident is logged with the console lines of `AlertMessages`.
+
+Time is the ticks `QuotaServer` counted while the game ran (`ServerTickRateManager.runsNormally`): `/tick freeze` stops the recount, the close countdowns and the alert windows with the game, and a reload keeps the count.
+
 ## Incidents and alerts
 
 `IncidentRegistry` keeps the incidents of the server run. The band gives it each new count of a rule in a chunk (on change, at chunk load for every rule, at recount); the first count over the limit opens an incident, which the band completes with its main position. The open incidents are found by dimension, then by chunk key in a fastutil map, then by rule index, so a count at or under the limit with no open incident costs two lookups. An incident's close countdown starts when its count is at or under the limit, stops when it goes over again or when its chunk unloads, and closes the incident after `incidents.closeAfterSeconds`. From the unload until the band reports the chunk loaded again, the counts of its open incidents are ignored, so the entities leaving with the unload cannot close them. Past `incidents.keep` incidents, the oldest closed ones are dropped; an open incident is never dropped, since it still has to close and log its close.
 
-`AlertMessages` builds the staff line as an `AlertLine` (parts with a colour, a click action and a hover text) that the band turns into a `Component`, and the console lines. `AlertGate` decides which lines reach staff chat: the cooldown per dimension, chunk and rule (an action line passes it), then the cap per 1200 ticks, whose overflow becomes one folded line when the window has room.
+`AlertMessages` builds the staff line as an `AlertLine` (parts with a colour, a click action and a hover text) that the band turns into a `Component` (`Game.component`, since the click and hover classes change between Minecraft versions), and the console lines. `AlertGate` decides which lines reach staff chat: the cooldown per dimension, chunk and rule (an action line passes it), then the cap per 1200 ticks, whose overflow becomes one folded line when the window has room.
+
+In the band, `QuotaServer` logs each incident when it opens and closes, then hands a new incident to `StaffAlerts` with every rule over its limit in the chunk, for the hover. `StaffAlerts` asks the gate and sends the line to the online players who hold `chunkquota.alerts` and have not turned alerts off; each tick it sends the folded line when the gate gives one.
+
+## Permissions
+
+`Permission` (core) lists the nodes of `PERM-01` with the op level each falls back to: 2, and 3 for `command.reload`. The loader gives a `PermissionCheck` to `ChunkQuotaMod`. On NeoForge, `NeoForgePermissions` makes one boolean `PermissionNode` per node, adds them on `PermissionGatherEvent.Nodes`, whose default resolver is the op level, and asks `PermissionAPI.getPermission`, so a permission mod such as LuckPerms decides. `PermissionCheck.OP_LEVELS` is the check for a loader with no permission API.
+
+## Commands
+
+`QuotaCommands` registers `/chunkquota` and its subcommands. The root needs one of the command nodes and answers the mod version; each subcommand needs its own node, asked through the loader's `PermissionCheck` for a player and through the node's op level for any other source (console, RCON, command block, command block minecart). Brigadier checks a node against the source the command started from, so `/execute as @e[type=cow] run chunkquota ...` is still decided by the player who typed it. The text of every answer is built in the core by `CommandLines`, as `AlertLine`s, so it is tested without a server.
+
+- `status`: mod version, whether the config file was read at startup or the defaults are in use and why, rule count, loaded chunks counted, open and kept incidents.
+- `list [page]`: the kept incidents, newest first, 10 per page, each with its copyable position and a teleport button.
+- `here`: the count and limit of each rule that applies in the chunk of the command source, highest ratio first.
+- `top [rule]`: `TopChunks` keeps, over every loaded chunk, the highest ratio of count to limit per chunk (compared by cross multiplication, ties by count, a limit of 0 above any ratio) and gives the 10 highest. A chunk's button runs `/chunkquota tp <id>` when it has an open incident for that rule, otherwise the vanilla `/execute in <dimension> run tp @s` to the chunk centre, on top of the motion-blocking heightmap. That button needs the vanilla `execute` and `tp` permissions (op level 2), which a staff member given only the mod's nodes through a permission mod does not have.
+- `tp <id>`: moves the player to the incident's main position, or to the centre of its chunk on top of the heightmap when it has none (`TeleportSpot`; the band reads the heightmap).
+- `alerts on|off`: turns staff chat lines on or off for the player until the server stops.
+- `reload`: see the next section.
+
+## Config reload
+
+`QuotaServer.reload` reads the file with `Config.startup`. On an error, the config in use stays and the error is logged and answered. Otherwise a new `QuotaServer` is built from the previous one: a rule is known by its name, and a rule kept under the same name and kind keeps its open incidents and, if its targets did not change, its block counts where it still applies (`ChunkTallies.remapped`); with other targets its block counts start from zero until the recount pass reaches each chunk, and until then its open incidents keep their count and ignore the block changes, so their close countdown cannot start on the counts from zero. `IncidentRegistry.reloaded` moves its open incidents to the new rule index and limit; the open incidents of a rule gone or of another kind close and log their close, and so do those of a dimension the rule no longer counts in (left out of its `dimensions`, or ignored), which no count would reach any more. A kept incident's close countdown starts or stops against the new limit. The loaded chunks carry over, those of an ignored dimension included, so a dimension no longer ignored is counted by the recount pass that `RecountSchedule.passSoon` starts at the next tick. Entities are counted again at once, by the new state once it is in use: for each chunk that holds entity sections, every entity gets its rules and exemption under the new config and a field that names the new state (`DimensionCounts.entitiesCounted`), so their moves and removals go on being followed; a field naming an older state is ignored. Before the new state is built, the incidents still waiting for a position are announced, so none closes without its open line. The answer counts the incidents the reload closed and says when the file was missing and the defaults were written. Incident ids go on, the players with alerts off stay so, and the alert gate keeps its folded lines and the lines of the last minute (`AlertGate.reloaded`); its cooldowns per chunk and rule start over, since the rule indexes change. The startup config error stays in `status`, followed by the error of the last failed reload.
 
 ## Removal
 
@@ -81,8 +118,16 @@ The aggregation test runs on `core/src/test/resources/chunk-251-251-1.21.1.json`
 
 The SPEC requirements map to these parts, added as they are implemented:
 
-- Bands: the counting fed by the game hooks above; the refuse and remove actions; markers sent as packets; permissions through the loader's `PermissionAPI`.
+- Bands: the refuse and remove actions; markers sent as packets.
 
 ## Performance and measurements
 
-No measurement yet. `PERF-01` results will be recorded here.
+`scripts/perf-measure.ps1` measures `PERF-01` on the server that `scripts/prod-smoke.ps1` installed, copied to `build/perf`. It makes a reference world once, without the mod: the chunks 0 0 to 4 4, forced loaded, each with 64 hoppers and 60 cows in a barrier pen, mob spawning, daylight and weather cycles off, and a spawn chunk radius of 20, so a boot loads 1681 pregenerated chunks before its `Done` line. The mod runs on its default config, the starter rules: each scene chunk is at the farm animal limit (60) and over the hopper limit (48), so 25 incidents are open. Load time is the `Done (N s)` of a boot on a fresh copy of the world, 3 boots per mode taking turns; tick time is one boot per mode, 1 minute of warm-up, then 3 runs of 2 minutes, each the mean of `/neoforge tps` (Overall, a mean of the last 100 ticks) read every 5 s. Each result is the median run.
+
+| Date | Commit | Machine | Mean tick time without / with the mod | Area load time without / with the mod |
+|---|---|---|---|---|
+| 2026-12-08 | 038287f | Intel Core i7-13650HX (20 threads), heap 4 GB, OpenJDK 21.0.13, NeoForge 21.1.268 | 19.578 / 19.374 ms (-1.0 %; runs 19.578, 19.853, 19.385 / 19.374, 19.566, 19.350) | 1.705 / 1.726 s (+1.2 %; runs 1.693, 1.749, 1.705 / 1.721, 1.746, 1.726) |
+| 2026-12-08 | 4a3624f | Intel Core i7-13650HX (20 threads), heap 4 GB, OpenJDK 21.0.13, NeoForge 21.1.268 | 19.290 / 19.556 ms (+1.4 %; runs 19.388, 19.290, 18.867 / 19.697, 19.556, 19.352) | 1.658 / 1.763 s (+6.3 %; runs 1.745, 1.658, 1.648 / 1.859, 1.763, 1.700) |
+| 2026-12-08 | 88b3e73 | Intel Core i7-13650HX (20 threads), heap 4 GB, OpenJDK 21.0.13, NeoForge 21.1.268 | 20.366 / 19.923 ms (-2.2 %; runs 20.443, 20.366, 20.044 / 19.923, 19.997, 19.675) | 1.720 / 1.750 s (+1.7 %; runs 1.702, 1.720, 1.734 / 1.774, 1.724, 1.750) |
+
+Every difference is under the `PERF-01` targets (5 % and 10 %). The runs of one mode spread over up to 0.5 ms of tick time and 0.16 s of load time, as large as most of the differences, so a single measurement does not tell them apart from noise.

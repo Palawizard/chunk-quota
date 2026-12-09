@@ -6,9 +6,14 @@
   "mixins": [
     "BlockItemMixin",
     "CommandsMixin",
+    "EntityMixin",
     "EntitySectionCallbackMixin",
     "LevelChunkMixin",
+    "MinecraftServerMixin",
+    "PersistentEntitySectionManagerAccessor",
     "PersistentEntitySectionManagerMixin",
+    "ReloadableServerResourcesMixin",
+    "ServerLevelAccessor",
     "ServerLevelMixin",
     "SpawnEggItemMixin"
   ],

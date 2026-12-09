@@ -2,6 +2,7 @@ package fr.palawi.chunkquota.mixin;
 
 import fr.palawi.chunkquota.mc.EntityAdds;
 import fr.palawi.chunkquota.mc.HookTrace;
+import fr.palawi.chunkquota.mc.QuotaServer;
 import java.util.stream.Stream;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -22,12 +23,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class PersistentEntitySectionManagerMixin {
     @Inject(method = "addEntity(Lnet/minecraft/world/level/entity/EntityAccess;Z)Z", at = @At("RETURN"))
     private void chunkquota$added(EntityAccess access, boolean loadedFromDisk, CallbackInfoReturnable<Boolean> cir) {
-        if (HookTrace.enabled() && cir.getReturnValueZ() && access instanceof Entity entity) {
+        if (!cir.getReturnValueZ() || !(access instanceof Entity entity)) {
+            return;
+        }
+        if (HookTrace.enabled()) {
             HookTrace.reached(
                     "entity-add:" + EntityAdds.TRACKER.sourceOf(loadedFromDisk).id(),
                     EntityType.getKey(entity.getType()) + " at "
                             + entity.blockPosition().toShortString());
         }
+        QuotaServer.entityAdded(entity);
     }
 
     @Inject(method = "addWorldGenChunkEntities", at = @At("HEAD"))

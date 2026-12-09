@@ -8,7 +8,7 @@ repositories {
 
 spotless {
     java {
-        target 'join-bot/*.java'
+        target 'join-bot/*.java', '*/java/**/*.java'
         palantirJavaFormat('2.103.0')
         removeUnusedImports()
         trimTrailingWhitespace()
