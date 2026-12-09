@@ -62,9 +62,12 @@ public final class Game {
         return level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
     }
 
-    /** Whether the entity is on a lead (RULE-02). */
+    /**
+     * Whether the entity is on a lead (RULE-02). An entity loaded from disk only finds its lead holder
+     * at its first tick, after it is added; until then its lead data holds the saved holder alone.
+     */
     public static boolean leashed(Entity entity) {
-        return entity instanceof Leashable leashable && leashable.isLeashed();
+        return entity instanceof Leashable leashable && leashable.mayBeLeashed();
     }
 
     /** False while {@code /tick freeze} holds the game. */
