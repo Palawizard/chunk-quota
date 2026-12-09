@@ -76,6 +76,14 @@ final class JoinBotWorld {
         return "slot container " + container + " slot " + slot + " item " + item + " count " + count;
     }
 
+    /** The slots are left unread: an item's data components have no length prefix to skip them. */
+    static String containerSetContent(DataInputStream packet) throws IOException {
+        int container = packet.readUnsignedByte();
+        int state = JoinBot.readVarInt(packet);
+        int slots = JoinBot.readVarInt(packet);
+        return "content container " + container + " state " + state + " slots " + slots;
+    }
+
     private static String block(int x, int y, int z, int state) {
         return "block " + x + " " + y + " " + z + " state " + state;
     }

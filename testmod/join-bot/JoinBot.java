@@ -39,6 +39,7 @@ public final class JoinBot {
     private static final int EXIT_ERROR = 4;
     private static final int MAX_PACKET = 8 * 1024 * 1024;
     private static final String USE_ITEM_REQUEST = "joinbot:use-item-below";
+    private static final String USE_ITEM_ON_REQUEST = "joinbot:use-item-on ";
     private static final String RUN_REQUEST = "joinbot:run ";
 
     private enum Phase {
@@ -303,6 +304,8 @@ public final class JoinBot {
             log(JoinBotWorld.blockUpdate(packet));
         } else if (id == profile.id("playSectionBlocksUpdate")) {
             JoinBotWorld.sectionBlocksUpdate(packet).forEach(JoinBot::log);
+        } else if (id == profile.id("playContainerSetContent")) {
+            log(JoinBotWorld.containerSetContent(packet));
         } else if (id == profile.id("playContainerSetSlot")) {
             log(JoinBotWorld.containerSetSlot(packet));
         } else if (id == profile.id("playChunkBatchFinished")) {
@@ -376,7 +379,10 @@ public final class JoinBot {
 
     private void handleRequest(String text) throws IOException {
         if (text.contains(USE_ITEM_REQUEST)) {
-            useItemBelow();
+            useItemOn((int) Math.floor(x), (int) Math.floor(y) - 1, (int) Math.floor(z));
+        } else if (text.startsWith(USE_ITEM_ON_REQUEST)) {
+            String[] at = text.substring(USE_ITEM_ON_REQUEST.length()).trim().split(" ");
+            useItemOn(Integer.parseInt(at[0]), Integer.parseInt(at[1]), Integer.parseInt(at[2]));
         } else if (text.startsWith(RUN_REQUEST)) {
             runCommand(text.substring(RUN_REQUEST.length()));
         }
@@ -398,18 +404,16 @@ public final class JoinBot {
     }
 
     /**
-     * Uses the item in the main hand on the top face of the block under the client, as a right
-     * click does. The smoke test gives the item, then asks for the use with a system message.
+     * Uses the item in the main hand on the top face of a block, as a right click does. The smoke
+     * test gives the item, then asks for the use with a system message. The server only accepts a
+     * block within reach of the player.
      */
-    private void useItemBelow() throws IOException {
+    private void useItemOn(int bx, int by, int bz) throws IOException {
         int packetId = profile.id("playUseItemOnOut");
         if (packetId < 0 || !positionKnown) {
             log("cannot use an item now (Minecraft " + profile.minecraft() + ", position known " + positionKnown + ")");
             return;
         }
-        int bx = (int) Math.floor(x);
-        int by = (int) Math.floor(y) - 1;
-        int bz = (int) Math.floor(z);
         // BlockPos.asLong: 26 bits of x, 26 bits of z, 12 bits of y.
         long pos = ((long) (bx & 0x3FFFFFF) << 38) | ((long) (bz & 0x3FFFFFF) << 12) | (by & 0xFFF);
         // Main hand, face up (Direction ordinal 1), hit at the middle of the face, not inside.

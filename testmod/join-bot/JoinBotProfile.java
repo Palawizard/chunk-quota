@@ -70,6 +70,7 @@ record JoinBotProfile(
                     Map.entry("cfgSelectKnownPacks", 14),
                     Map.entry("playAddEntity", 1),
                     Map.entry("playBlockUpdate", 9),
+                    Map.entry("playContainerSetContent", 19),
                     Map.entry("playContainerSetSlot", 21),
                     Map.entry("playRemoveEntities", 66),
                     Map.entry("playSectionBlocksUpdate", 73),
