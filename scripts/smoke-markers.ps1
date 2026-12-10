@@ -1,20 +1,24 @@
 # Marker scenarios of the production-JAR smoke test (CMD-04), dot-sourced by smoke-scenarios.ps1 with
-# the same variables; Invoke-SmokeQuota runs them after the action scenarios of smoke-actions.ps1.
+# the same variables; Invoke-SmokeQuota runs them after the removal scenarios of smoke-removals.ps1.
 # StaffBot alone gets a box around each of the top 3 hoppers and at 3 cows, each with its data, plus
-# a label; they go after their lifetime of 3 s, when a new show replaces them, and on show off. Last,
+# a label; they go after their lifetime of 3 s, then, with a lifetime of 60 s, when a new show
+# replaces them and on show off. Last,
 # StaffBot sends PlainBot to an incident with execute as: the command node is checked on StaffBot.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
-$markerRules = @'
+function Get-SmokeMarkerRules {
+    param([int]$Lifetime)
+    return @"
 {
   "alerts": {"cooldownSeconds": 0, "maxLinesPerMinute": 1000},
-  "markers": {"lifetimeSeconds": 3, "maxPerShow": 3},
+  "markers": {"lifetimeSeconds": $Lifetime, "maxPerShow": 3},
   "rules": [
     {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 2},
     {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 2}
   ]
 }
-'@
+"@
+}
 
 function Get-SmokeMarkers {
     # The entities of one type a client got after $Offset of its log: id and position of each.
@@ -47,16 +51,21 @@ function Wait-SmokeMarkers {
 }
 
 function Wait-SmokeMarkersRemoved {
-    param([object[]]$Markers, [int]$Seconds = 10)
+    # Waits for the removal of the markers in StaffBot's log after $Offset.
+    param([object[]]$Markers, [int]$Offset, [int]$Seconds = 10)
     $ids = ($Markers | ForEach-Object { $_.Id }) -join ' '
-    Wait-JoinBotLog -Name 'StaffBot' -Seconds $Seconds -Pattern "(?m)entity remove $ids\r?$"
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-JoinBotLog $serverDir 'StaffBot').Substring($Offset) -notmatch "(?m)entity remove $ids\r?$") {
+        if ((Get-Date) -gt $deadline) { throw "StaffBot got no removal of markers $ids after $Seconds s." }
+        Start-Sleep -Milliseconds 250
+    }
 }
 
 function Invoke-SmokeMarkers {
     # Chunk 275 240: 5 hoppers over a limit of 2 at rising heights, and 5 cows over 2.
     $x = 4400
     $z = 3840
-    Write-SmokeConfig $markerRules
+    Write-SmokeConfig (Get-SmokeMarkerRules -Lifetime 3)
     Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 2 rules' | Out-Null
     Invoke-SmokeRcon -Command "forceload add $x $z" -Pattern '^Marked chunk' | Out-Null
     Wait-SmokeLoaded @("$x 200 $z")
@@ -85,26 +94,30 @@ function Invoke-SmokeMarkers {
     $expected = @(4, 3, 2) | ForEach-Object { "$($x + 2 + $_).5 $(200 + $_).0 $($z + 4).5" }
     $got = @($first | Select-Object -First 3 | ForEach-Object { $_.At })
     if (($got -join ', ') -ne ($expected -join ', ')) { throw "The hopper boxes are at $($got -join ', '), expected the top three at $($expected -join ', ')." }
-    Wait-SmokeMarkersRemoved -Markers $first
+    Wait-SmokeMarkersRemoved -Markers $first -Offset $botOffset
     $plainText = (Get-JoinBotLog $serverDir 'PlainBot').Substring($plainOffset)
     foreach ($marker in $first) {
         if ($plainText -match "entity add $($marker.Id) ") { throw "PlainBot got marker $($marker.Id), sent to StaffBot only." }
     }
 
-    # Entities: a box at three of the cows; a new show replaces them, and show off removes it.
+    # Entities: a box at three of the cows; a new show replaces them, and show off removes it. The
+    # lifetime of 60 s keeps their expiry out of these checks.
+    Write-SmokeConfig (Get-SmokeMarkerRules -Lifetime 60)
+    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 2 rules' | Out-Null
     $botOffset = (Get-JoinBotLog $serverDir 'StaffBot').Length
     Send-SmokeBotRun -Name 'StaffBot' -Command "chunkquota show $cows"
-    $cowMarkers = Wait-SmokeMarkers -Answer "Showing 3 of 5 cows of incident #$cows for 3 s [Hide]" -Offset $botOffset -Box $box -Label $label -Boxes 3
+    $cowMarkers = Wait-SmokeMarkers -Answer "Showing 3 of 5 cows of incident #$cows for 60 s [Hide]" -Offset $botOffset -Box $box -Label $label -Boxes 3
     foreach ($marker in $cowMarkers | Select-Object -First 3) {
         if ($cowSpots -notcontains $marker.At) { throw "A cow box is at $($marker.At), not at a cow ($($cowSpots -join ', '))." }
     }
     $botOffset = (Get-JoinBotLog $serverDir 'StaffBot').Length
     Send-SmokeBotRun -Name 'StaffBot' -Command "chunkquota show $hoppers"
-    $second = Wait-SmokeMarkers -Answer "Showing 3 of 5 hoppers of incident #$hoppers for 3 s [Hide]" -Offset $botOffset -Box $box -Label $label -Boxes 3
-    Wait-SmokeMarkersRemoved -Markers $cowMarkers -Seconds 2
+    $second = Wait-SmokeMarkers -Answer "Showing 3 of 5 hoppers of incident #$hoppers for 60 s [Hide]" -Offset $botOffset -Box $box -Label $label -Boxes 3
+    Wait-SmokeMarkersRemoved -Markers $cowMarkers -Offset $botOffset -Seconds 2
+    $botOffset = (Get-JoinBotLog $serverDir 'StaffBot').Length
     Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota show off'
     Wait-JoinBotLog -Name 'StaffBot' -Pattern ([regex]::Escape('chat: [Chunk Quota] Markers removed'))
-    Wait-SmokeMarkersRemoved -Markers $second -Seconds 2
+    Wait-SmokeMarkersRemoved -Markers $second -Offset $botOffset -Seconds 2
     Send-SmokeBotRun -Name 'StaffBot' -Command 'chunkquota show off'
     Wait-JoinBotLog -Name 'StaffBot' -Pattern ([regex]::Escape('chat: [Chunk Quota] No markers to remove'))
 
