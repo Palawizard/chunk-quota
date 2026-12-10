@@ -28,7 +28,9 @@
     "ServerLevelMixin",
     "SpawnEggItemMixin",
     "TadpoleMixin",
+    "TrialSpawnerMixin",
     "VehicleEntityInvoker",
+    "WanderingTraderSpawnerMixin",
     "WitherSkullBlockMixin"
   ],
   "injectors": {
