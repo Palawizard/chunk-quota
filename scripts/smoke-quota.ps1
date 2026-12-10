@@ -346,6 +346,7 @@ function Invoke-SmokeQuota {
         Invoke-SmokeReloadedRules -Starter $starter
         Invoke-SmokeDenials
         Invoke-SmokeRemovals
+        Invoke-SmokeLoadRemoval
     } finally {
         foreach ($bot in $bots) { Stop-ProcessTree $bot }
     }

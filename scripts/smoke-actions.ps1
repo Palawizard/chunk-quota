@@ -14,6 +14,8 @@
 #   - 40 cows over 30: 10 removed, no loot; a chest minecart over 0: the minecart item and its
 #     diamonds; a zombie over 0: its picked-up sword, not its helmet (drop chance 0);
 #   - one log line per removal and one staff line per incident and pass.
+# Last, 5 cows in a chunk no player loads, over a limit of 2 while it is unloaded: with a pass
+# every hour, loading the chunk again removes 3 of them at once.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 $denyRules = @'
@@ -127,7 +129,7 @@ function Invoke-SmokeDenials {
 }
 
 function Get-SmokeRemovalRules {
-    param([bool]$Remove)
+    param([bool]$Remove, [int]$Seconds = 2, [int]$CowLimit = 30)
     $on = if ($Remove) { 'true' } else { 'false' }
     return @"
 {
@@ -136,13 +138,13 @@ function Get-SmokeRemovalRules {
   "recount": {"seconds": 2},
   "actions": {
     "maxPerMinute": 1000,
-    "removeEntities": {"enabled": $on, "seconds": 2},
+    "removeEntities": {"enabled": $on, "seconds": $Seconds},
     "removeBlocks": {"enabled": $on, "maxPerPass": 50}
   },
   "rules": [
     {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 32},
     {"name": "glass", "kind": "blocks", "targets": ["minecraft:glass"], "limit": 32},
-    {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 30},
+    {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": $CowLimit},
     {"name": "minecarts", "kind": "entities", "targets": ["minecraft:chest_minecart"], "limit": 0},
     {"name": "zombies", "kind": "entities", "targets": ["minecraft:zombie"], "limit": 0}
   ]
@@ -233,4 +235,40 @@ function Invoke-SmokeRemovals {
         if ($staff -notmatch "chat: \[Chunk Quota\] #\d+ $pattern") { throw "StaffBot got no '$pattern' line." }
     }
     Write-Host '  the removals broke the 8 top hoppers and glass blocks with their drops and contents, and removed 10 of 40 cows without loot, a chest minecart with its items and a zombie with its picked-up sword, each pass with one staff line'
+}
+
+function Invoke-SmokeLoadRemoval {
+    # Chunk 270 240, far from the two clients: only forceload loads it.
+    $x = 4320
+    $z = 3840
+    Write-SmokeConfig (Get-SmokeRemovalRules -Remove $false -CowLimit 2)
+    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 5 rules' | Out-Null
+    Invoke-SmokeRcon -Command "forceload add $x $z" -Pattern '^Marked chunk' | Out-Null
+    Wait-SmokeLoaded @("$x 200 $z")
+    Invoke-SmokeRcon -Command "kill @e[type=minecraft:cow,x=$x,y=-64,z=$z,dx=16,dy=400,dz=16]" | Out-Null
+    Start-Sleep -Seconds 2
+    for ($i = 0; $i -lt 5; $i++) {
+        Invoke-SmokeRcon -Command "summon minecraft:cow $($x + 2 + 2 * $i).5 200 $($z + 8).5 {NoAI:1b}" -Pattern 'Summoned' | Out-Null
+    }
+    Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 5
+    Invoke-SmokeRcon -Command "forceload remove $x $z" -Pattern '^Unmarked chunk' | Out-Null
+    # The chunk stops being loaded at once, but its entities only leave once it is saved and unloaded.
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Invoke-SmokeRcon -Command "execute if entity @e[type=minecraft:cow,x=$x,y=-64,z=$z,dx=16,dy=400,dz=16]" -Pattern '^Test (passed|failed)') -match '^Test passed') {
+        if ((Get-Date) -gt $deadline) { throw "The cows of chunk 270 240 are still loaded 60 s after forceload remove." }
+        Start-Sleep -Milliseconds 500
+    }
+    $offset = Get-SmokeLogOffset
+    Write-SmokeConfig (Get-SmokeRemovalRules -Remove $true -Seconds 3600 -CowLimit 2)
+    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 5 rules' | Out-Null
+    try {
+        Invoke-SmokeRcon -Command "forceload add $x $z" -Pattern '^Marked chunk' | Out-Null
+        Wait-SmokeLoaded @("$x 200 $z")
+        Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 2
+        $removed = [regex]::Matches((Get-ServerLogText $serverDir).Substring($offset), 'removed minecraft:cow at minecraft:overworld 43[23]\d ').Count
+        if ($removed -ne 3) { throw "Loading the chunk removed $removed cows, expected 3." }
+    } finally {
+        Invoke-SmokeRcon -Command "forceload remove $x $z" | Out-Null
+    }
+    Write-Host '  loading a chunk over a limit removed its excess cows at once, with the next pass an hour away'
 }
