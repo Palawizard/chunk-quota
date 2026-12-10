@@ -33,21 +33,19 @@ class ActionBudgetTest {
     }
 
     @Test
-    void saysWhetherAnActionIsLeftWithoutTakingIt() {
+    void saysWhetherABlockRemovalIsLeftWithoutTakingIt() {
         ActionBudget budget = new ActionBudget(1, 1, 3);
-        assertTrue(budget.hasEntities(0));
-        assertTrue(budget.hasEntities(0));
-        assertEquals(1, budget.takeEntities(0, 1));
-        assertFalse(budget.hasEntities(0));
+        assertTrue(budget.hasBlocks(0));
         assertTrue(budget.hasBlocks(0));
         assertEquals(1, budget.takeBlocks(0, 1));
         assertFalse(budget.hasBlocks(0));
+        assertEquals(1, budget.takeEntities(0, 1));
         budget.startPass();
         assertTrue(budget.hasBlocks(10));
         assertEquals(1, budget.takeBlocks(10, 1));
         budget.startPass();
-        assertFalse(budget.hasEntities(20));
-        assertTrue(budget.hasEntities(1200));
+        assertFalse(budget.hasBlocks(20));
+        assertTrue(budget.hasBlocks(1200));
     }
 
     @Test

@@ -16,7 +16,11 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -49,6 +53,12 @@ public final class Removals {
     private final ActionBudget budget;
     private final Reference2ObjectOpenHashMap<ServerLevel, LongSet> entitiesLoaded =
             new Reference2ObjectOpenHashMap<>();
+    /**
+     * The targets each open incident failed to remove (a block's position, an entity's UUID): passed
+     * over until the incident closes, so they do not take the budget again on every pass.
+     */
+    private final Map<Integer, Set<Object>> failed;
+
     private long lastPass;
 
     /** @param previous the removals before a config reload, whose actions of the last minute still count */
@@ -59,7 +69,9 @@ public final class Removals {
         if (previous == null) {
             budget = new ActionBudget(
                     config.removeEntitiesMaxPerPass(), config.removeBlocksMaxPerPass(), config.actionsMaxPerMinute());
+            failed = new HashMap<>();
         } else {
+            failed = previous.failed;
             budget = previous.budget.reloaded(
                     config.removeEntitiesMaxPerPass(), config.removeBlocksMaxPerPass(), config.actionsMaxPerMinute());
             lastPass = previous.lastPass;
@@ -99,7 +111,11 @@ public final class Removals {
         if ((entities || blocks) && now - lastPass >= passTicks) {
             lastPass = now;
             budget.startPass();
-            for (Incident incident : oldestFirst(state)) {
+            List<Incident> open = oldestFirst(state);
+            Set<Integer> openIds = new HashSet<>();
+            open.forEach(incident -> openIds.add(incident.id()));
+            failed.keySet().retainAll(openIds);
+            for (Incident incident : open) {
                 RuleKind kind = kind(state, incident);
                 if (kind == RuleKind.ENTITIES && entities) {
                     removeEntities(state, incident);
@@ -159,10 +175,7 @@ public final class Removals {
         }
         DimensionCounts<BlockState, EntityType<?>> dimension = state.dimension(level);
         int rule = incident.rule();
-        if (!budget.hasEntities(state.now())) {
-            LOGGER.info(ActionMessages.cappedLog(incident, dimension.count(chunk, rule) - incident.limit()));
-            return;
-        }
+        Set<Object> failedHere = failed.computeIfAbsent(incident.id(), id -> new HashSet<>());
         List<Entity> counted = ChunkScan.entities(state, level, chunk, rule);
         boolean neverRemovedSeen = counted.stream().anyMatch(EntityDrops::neverRemoved);
         ExcessPass.Result result = ExcessPass.run(
@@ -170,10 +183,10 @@ public final class Removals {
                 incident.limit(),
                 () -> dimension.count(chunk, rule),
                 () -> budget.takeEntities(state.now(), 1) == 1,
-                entity -> removable(state, entity, chunk, rule),
+                entity -> !failedHere.contains(entity.getUUID()) && removable(state, entity, chunk, rule),
                 entity -> {
                     BlockPos pos = entity.blockPosition();
-                    return act(
+                    boolean done = act(
                             incident,
                             false,
                             EntityType.getKey(entity.getType()).toString(),
@@ -181,7 +194,12 @@ public final class Removals {
                             () -> {
                                 EntityDrops.remove(entity, level);
                                 return entity.isRemoved();
-                            });
+                            },
+                            entity::isRemoved);
+                    if (!done) {
+                        failedHere.add(entity.getUUID());
+                    }
+                    return done;
                 });
         report(state, incident, dimension, false, result, neverRemovedSeen);
     }
@@ -217,20 +235,28 @@ public final class Removals {
             LOGGER.info(ActionMessages.cappedLog(incident, dimension.count(chunk, rule) - incident.limit()));
             return;
         }
+        Set<Object> failedHere = failed.computeIfAbsent(incident.id(), id -> new HashSet<>());
         ExcessPass.Result result = ExcessPass.run(
                 RemovalOrder.blocks(ChunkScan.blocks(dimension, loaded, rule)),
                 incident.limit(),
                 () -> dimension.count(chunk, rule),
                 () -> budget.takeBlocks(state.now(), 1) == 1,
-                position -> ChunkScan.contains(dimension.blockRules(level.getBlockState(blockPos(position))), rule),
+                position -> !failedHere.contains(position)
+                        && ChunkScan.contains(dimension.blockRules(level.getBlockState(blockPos(position))), rule),
                 position -> {
-                    BlockState block = level.getBlockState(blockPos(position));
-                    return act(
+                    BlockPos pos = blockPos(position);
+                    BlockState block = level.getBlockState(pos);
+                    boolean done = act(
                             incident,
                             true,
                             BuiltInRegistries.BLOCK.getKey(block.getBlock()).toString(),
                             position,
-                            () -> breakBlock(level, blockPos(position), block));
+                            () -> breakBlock(level, pos, block),
+                            () -> level.getBlockState(pos) != block);
+                    if (!done) {
+                        failedHere.add(position);
+                    }
+                    return done;
                 });
         report(state, incident, dimension, true, result, false);
     }
@@ -246,16 +272,29 @@ public final class Removals {
      * Runs one removal and logs it once done. A removal that leaves its target, or throws (a modded
      * block whose loot fails), is logged as failed and the pass goes on: thrown from the server
      * tick, the exception would stop the server, and the next pass after a restart would hit the
-     * same target.
+     * same target. One that throws once its target is gone (while dropping its loot) is logged as
+     * done, with the exception.
+     *
+     * @param gone whether the target has left the level, read after an exception
      */
     private static boolean act(
-            Incident incident, boolean isBlock, String target, Position position, BooleanSupplier removal) {
+            Incident incident,
+            boolean isBlock,
+            String target,
+            Position position,
+            BooleanSupplier removal,
+            BooleanSupplier gone) {
         boolean done;
         try {
             done = removal.getAsBoolean();
         } catch (RuntimeException e) {
-            LOGGER.error(ActionMessages.failedLog(incident, isBlock, target, position), e);
-            return false;
+            done = gone.getAsBoolean();
+            LOGGER.error(
+                    done
+                            ? ActionMessages.removedLog(incident, isBlock, target, position)
+                            : ActionMessages.failedLog(incident, isBlock, target, position),
+                    e);
+            return done;
         }
         if (done) {
             LOGGER.info(ActionMessages.removedLog(incident, isBlock, target, position));

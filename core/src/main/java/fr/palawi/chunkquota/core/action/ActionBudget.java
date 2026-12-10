@@ -55,11 +55,6 @@ public final class ActionBudget {
         return granted;
     }
 
-    /** Whether an entity removal may still run now, without taking it. */
-    public boolean hasEntities(long tick) {
-        return entitiesThisPass < entitiesPerPass && minuteLeft(tick) > 0;
-    }
-
     /** Whether a block removal may still run now, without taking it. */
     public boolean hasBlocks(long tick) {
         return blocksThisPass < blocksPerPass && minuteLeft(tick) > 0;
