@@ -6,13 +6,15 @@
 [![Loader](https://img.shields.io/badge/Loader-NeoForge-2d6a4f)](docs/SUPPORT.md)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-In development. There is no release yet: the current build only loads and answers `/chunkquota` with its version.
+In development. There is no release yet.
 
 ## What it will do
 
 Farms and builds that pile hundreds of animals, hoppers or spawners into one chunk slow a server down. Chunk Quota will count entities and blocks per chunk against limits you set, and tell staff when a chunk goes over one, with the coordinates and a button that teleports them there.
 
 By default it will only report. Refusing new mobs, refusing blocks placed by players, or removing the excess are separate actions that stay off until you turn them on in the config. Removed entities and broken blocks always drop what they carry.
+
+Machines from other mods are a known limit of block removal: some only drop their inventory when a player breaks them, and lose it when the mod breaks them. Keep them out of your block rules while block removal is on.
 
 - Limits on entity types, entity tags, mob categories, blocks, block tags and every block with a block entity.
 - Named, tamed and leashed entities are never counted or removed.
