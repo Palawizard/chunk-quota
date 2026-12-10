@@ -1,5 +1,6 @@
 package fr.palawi.chunkquota.core.alert;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,10 +35,12 @@ class PlayerNoticesTest {
     }
 
     @Test
-    void aPlayerForgottenGetsTheNextMessage() {
+    void forgetsThePlayersWhoseGapEnded() {
         assertTrue(notices.send(ALEX, 100));
-        notices.forget(ALEX);
-        assertTrue(notices.send(ALEX, 101));
+        assertTrue(notices.send(STEVE, 120));
+        assertEquals(2, notices.tracked());
+        assertFalse(notices.send(STEVE, 140));
+        assertEquals(1, notices.tracked());
     }
 
     @Test

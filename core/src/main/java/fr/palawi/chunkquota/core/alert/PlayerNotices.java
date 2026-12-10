@@ -19,8 +19,12 @@ public final class PlayerNotices {
         this.gapTicks = gapTicks;
     }
 
-    /** Whether a message to this player goes out now; if so, it is counted as sent. */
+    /**
+     * Whether a message to this player goes out now; if so, it is counted as sent. The players
+     * whose gap ended are forgotten, so the ones who left are not kept.
+     */
     public boolean send(UUID player, long tick) {
+        lastSent.values().removeIf(sent -> tick - sent >= gapTicks);
         Long last = lastSent.get(player);
         if (last != null && tick - last < gapTicks) {
             return false;
@@ -29,8 +33,8 @@ public final class PlayerNotices {
         return true;
     }
 
-    /** The player left: their gap is forgotten. */
-    public void forget(UUID player) {
-        lastSent.remove(player);
+    /** How many players are within their gap. */
+    int tracked() {
+        return lastSent.size();
     }
 }
