@@ -54,14 +54,17 @@ public final class Removals {
     private final Reference2ObjectOpenHashMap<ServerLevel, LongSet> entitiesLoaded =
             new Reference2ObjectOpenHashMap<>();
     /**
-     * The targets each open incident failed to remove (a block's position, an entity's UUID): passed
-     * over until the incident closes, so they do not take the budget again on every pass.
+     * The targets each open incident failed to remove (a block and its position, an entity's UUID):
+     * passed over until the incident closes, so they do not take the budget again on every pass.
      */
     private final Map<Integer, Set<Object>> failed;
 
     private long lastPass;
 
-    /** @param previous the removals before a config reload, whose actions of the last minute still count */
+    /**
+     * @param previous the removals before a config reload, whose actions of the last minute, failed
+     *     targets and chunks waiting for their entities carry over
+     */
     Removals(Config config, Removals previous) {
         entities = config.removeEntities();
         blocks = config.removeBlocks();
@@ -75,6 +78,9 @@ public final class Removals {
             budget = previous.budget.reloaded(
                     config.removeEntitiesMaxPerPass(), config.removeBlocksMaxPerPass(), config.actionsMaxPerMinute());
             lastPass = previous.lastPass;
+            if (entities) {
+                entitiesLoaded.putAll(previous.entitiesLoaded);
+            }
         }
     }
 
@@ -94,8 +100,12 @@ public final class Removals {
 
     void tick(QuotaServer state) {
         long now = state.now();
-        if (waitingChunks()) {
+        boolean periodic = (entities || blocks) && now - lastPass >= passTicks;
+        boolean waiting = waitingChunks();
+        if (waiting || periodic) {
             budget.startPass();
+        }
+        if (waiting) {
             for (Incident incident : oldestFirst(state)) {
                 ServerLevel level = state.level(incident.dimension());
                 LongSet chunks = level == null ? null : entitiesLoaded.get(level);
@@ -108,9 +118,8 @@ public final class Removals {
             }
             forgetDone(state);
         }
-        if ((entities || blocks) && now - lastPass >= passTicks) {
+        if (periodic) {
             lastPass = now;
-            budget.startPass();
             List<Incident> open = oldestFirst(state);
             Set<Integer> openIds = new HashSet<>();
             open.forEach(incident -> openIds.add(incident.id()));
