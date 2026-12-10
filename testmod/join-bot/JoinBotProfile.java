@@ -75,6 +75,7 @@ record JoinBotProfile(
                     Map.entry("playRemoveEntities", 66),
                     Map.entry("playSectionBlocksUpdate", 73),
                     Map.entry("playSetActionBarText", 76),
+                    Map.entry("playSetEntityData", 88),
                     Map.entry("playChatCommandOut", 4),
                     Map.entry("cfgClientInformationOut", 0),
                     Map.entry("cfgCookieResponseOut", 1),

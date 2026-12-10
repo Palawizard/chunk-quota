@@ -5,7 +5,7 @@ Dev-only headless client used by the production smoke test (`scripts/prod-smoke.
 It logs one line for each of:
 
 - a system message (`chat: <text>`) or an action bar message (`actionbar: <text>`), followed by the click events (`chat click: run_command /chunkquota tp 4`) and hover texts (`chat hover: <text>`) of its parts;
-- an entity added (`entity add <id> type <type id> at <x> <y> <z>`) or removed (`entity remove <id>...`);
+- an entity added (`entity add <id> type <type id> at <x> <y> <z>`), given its data (`entity data <id>`, values not decoded) or removed (`entity remove <id>...`);
 - a block update, alone or in a section update (`block <x> <y> <z> state <state id>`);
 - an inventory slot update (`slot container <id> slot <n> item <item id> count <n>`), or the whole inventory sent again (`content container <id> state <n> slots <n>`, slots not decoded).
 

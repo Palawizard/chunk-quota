@@ -6,8 +6,9 @@ import java.util.Locale;
 
 /**
  * The world changes the smoke test checks on the client side, each turned into one log line:
- * entities added and removed, block updates, and inventory slot updates. Layouts are those of the
- * 1.21.1 packets ({@code ClientboundAddEntityPacket}, {@code ClientboundRemoveEntitiesPacket},
+ * entities added, given their data and removed, block updates, and inventory slot updates. Layouts
+ * are those of the 1.21.1 packets ({@code ClientboundAddEntityPacket},
+ * {@code ClientboundSetEntityDataPacket}, {@code ClientboundRemoveEntitiesPacket},
  * {@code ClientboundBlockUpdatePacket}, {@code ClientboundSectionBlocksUpdatePacket},
  * {@code ClientboundContainerSetSlotPacket}). Ids are the protocol ids of the registries (entity
  * types, items) and of block states; the smoke test gets them from the test mod. A packet is
@@ -25,6 +26,11 @@ final class JoinBotWorld {
         double y = packet.readDouble();
         double z = packet.readDouble();
         return String.format(Locale.ROOT, "entity add %d type %d at %.1f %.1f %.1f", id, type, x, y, z);
+    }
+
+    /** The data values themselves are not decoded: their layout depends on each value's type. */
+    static String entityData(DataInputStream packet) throws IOException {
+        return "entity data " + JoinBot.readVarInt(packet);
     }
 
     static String removeEntities(DataInputStream packet) throws IOException {

@@ -298,6 +298,8 @@ public final class JoinBot {
             logText("actionbar", JoinBotText.read(packet));
         } else if (id == profile.id("playAddEntity")) {
             log(JoinBotWorld.addEntity(packet));
+        } else if (id == profile.id("playSetEntityData")) {
+            log(JoinBotWorld.entityData(packet));
         } else if (id == profile.id("playRemoveEntities")) {
             log(JoinBotWorld.removeEntities(packet));
         } else if (id == profile.id("playBlockUpdate")) {
