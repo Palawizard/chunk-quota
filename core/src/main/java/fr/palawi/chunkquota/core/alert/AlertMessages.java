@@ -84,7 +84,7 @@ public final class AlertMessages {
         return "chunk " + ChunkKeys.x(incident.chunk()) + " " + ChunkKeys.z(incident.chunk());
     }
 
-    private static String hover(Incident incident, List<RuleCount> overInChunk) {
+    static String hover(Incident incident, List<RuleCount> overInChunk) {
         StringBuilder out = new StringBuilder("Chunk ")
                 .append(ChunkKeys.x(incident.chunk()))
                 .append(' ')
