@@ -9,7 +9,8 @@ param(
     [int]$SampleSeconds = 5,
     [string]$Heap = '4G',
     [int]$ServerPort = 25567,
-    [int]$RconPort = 25577
+    [int]$RconPort = 25577,
+    [switch]$Actions
 )
 
 # PERF-01: mean tick time and area load time, with the mod and without it, on a reference
@@ -25,6 +26,10 @@ param(
 # mode, the modes taking turns. Tick time: one boot per mode, $WarmupSeconds of warm-up, then
 # $Runs runs of $RunSeconds; each run is the mean of the loader's tps command ("Overall", a
 # mean of the last 100 ticks) read every $SampleSeconds, and the result is the median run.
+#
+# With -Actions, the mod runs the starter rules with every action on (refusals and both removals,
+# their default budgets): its passes break the hoppers over the limit, 20 a minute, during the
+# whole measurement, so the incidents close one after the other instead of staying open.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'smoke-helpers.ps1')
@@ -79,6 +84,12 @@ function Start-PerfServer {
     if ($WithMod) { Copy-Item -LiteralPath $modJar -Destination $mods }
     $config = Join-Path $perfDir "config/$modId.json"
     if (Test-Path -LiteralPath $config) { Remove-Item -LiteralPath $config -Force }
+    if ($WithMod -and $Actions) {
+        New-Item -ItemType Directory -Path (Split-Path -Parent $config) -Force | Out-Null
+        $on = '{"enabled": true}'
+        Set-Content -LiteralPath $config -Encoding ascii -Value `
+            "{`"actions`": {`"denyEntities`": $on, `"denyBlocks`": $on, `"removeEntities`": $on, `"removeBlocks`": $on}}"
+    }
     $out = Join-Path $perfDir 'perf.stdout.log'
     Remove-Item -LiteralPath $out, (Join-Path $perfDir 'perf.stderr.log') -Force -ErrorAction SilentlyContinue
     $launch = @("-Xms$Heap", "-Xmx$Heap", '@user_jvm_args.txt', "@libraries/net/neoforged/neoforge/$loaderVersion/$argsFile", 'nogui')
@@ -219,12 +230,23 @@ function Test-StarterRules {
 }
 
 function Assert-ModScene {
-    # The starter rules over every scene chunk: 25 hopper incidents open, none closed.
+    # The starter rules over every scene chunk: 25 hopper incidents open, none closed. With the
+    # actions on, the removals close them over time, so only the rules are checked.
     param([string]$Status)
     Write-Host "  $Status"
-    if (-not (Test-StarterRules $Status) -or $Status -notmatch '\b25 open, 25 kept incidents') {
+    if ($Actions) {
+        if (-not (Test-StarterRules $Status)) { throw "The mod should run on its starter rules: $Status" }
+    } elseif (-not (Test-StarterRules $Status) -or $Status -notmatch '\b25 open, 25 kept incidents') {
         throw "The mod should run on its starter rules with 25 open incidents: $Status"
     }
+}
+
+function Assert-Removals {
+    # With the actions on, the passes broke hoppers while the tick time was measured.
+    $log = [string](Get-Content -Raw -LiteralPath (Join-Path $perfDir 'perf.stdout.log'))
+    $broken = [regex]::Matches($log, '#\d+ hoppers: broke minecraft:hopper at ').Count
+    if ($broken -eq 0) { throw 'The actions were on, but no pass broke a hopper.' }
+    Write-Host "  hoppers broken by the removal passes during this boot: $broken"
 }
 
 function Format-Invariant {
@@ -265,6 +287,7 @@ function Measure-TickTime {
             $runMeans.Add($mean)
         }
         if ($WithMod) { Assert-ModScene (Send-Command $rcon "$modId status") }
+        if ($WithMod -and $Actions) { Assert-Removals }
     } catch {
         $failure = $_
         throw
@@ -335,6 +358,7 @@ $result = [pscustomobject]@{
     date        = (Get-Date -Format 'yyyy-MM-dd')
     commit      = $commit
     dirty       = $dirty
+    actions     = [bool]$Actions
     jarSha256   = $jarHash
     machine     = (Get-MachineLine)
     tickWithout = $tickWithout
@@ -346,6 +370,7 @@ $result | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $resultFile -Encodi
 Write-Host ''
 Write-Host "Machine: $($result.machine)"
 Write-Host "Commit: $commit$(if ($dirty) { ' with uncommitted changes' }), JAR SHA-256 $jarHash"
+Write-Host "Mod config: starter rules, $(if ($Actions) { 'every action on' } else { 'alerts only' })"
 Write-Host (Format-Invariant 'Mean tick time: {0:0.000} ms without the mod, {1:0.000} ms with it ({2:+0.0;-0.0} %)' `
     $tickWithout.Median, $tickWith.Median, (100 * ($tickWith.Median / $tickWithout.Median - 1)))
 Write-Host (Format-Invariant 'Area load time: {0:0.000} s without the mod, {1:0.000} s with it ({2:+0.0;-0.0} %)' `
