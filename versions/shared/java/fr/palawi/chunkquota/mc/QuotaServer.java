@@ -51,6 +51,7 @@ public final class QuotaServer {
     private final UnplacedIncidents unplaced;
     private final StaffAlerts alerts;
     private final QuotaActions actions;
+    private final Markers markers;
     private List<String> unknownTargets;
     private final boolean reloadWroteDefaults;
     private long ticks;
@@ -109,6 +110,7 @@ public final class QuotaServer {
                 config.alertsMaxLinesPerMinute(),
                 previous == null ? null : previous.alerts);
         actions = new QuotaActions(config, previous == null ? null : previous.actions);
+        markers = previous == null ? new Markers() : previous.markers;
     }
 
     /** Reads the config (CFG-02) and starts counting; called before the levels load. */
@@ -206,6 +208,10 @@ public final class QuotaServer {
 
     public ChunkCounter<BlockState, EntityType<?>> counter() {
         return counter;
+    }
+
+    Markers markers() {
+        return markers;
     }
 
     public StaffAlerts alerts() {
@@ -359,6 +365,7 @@ public final class QuotaServer {
 
     private void tick() {
         placeRemaining();
+        markers.tick(server);
         if (!Game.runsNormally(server)) {
             return;
         }
