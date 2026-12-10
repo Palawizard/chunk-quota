@@ -16,13 +16,23 @@ function Get-MinecraftVersionSettings {
     return $minecraftVersions[$Minecraft]
 }
 
+function Read-GrowingText {
+    # A log another process writes, as one string: Get-Content -Raw can give two strings while the
+    # file grows, and callers cut the text at an earlier length.
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    $stream = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+    try {
+        $reader = New-Object System.IO.StreamReader($stream)
+        return $reader.ReadToEnd()
+    } finally {
+        $stream.Dispose()
+    }
+}
+
 function Get-ServerLogText {
     param([string]$ServerDir)
-    $latest = Join-Path $ServerDir 'logs/latest.log'
-    if (-not (Test-Path -LiteralPath $latest)) { return '' }
-    $text = Get-Content -LiteralPath $latest -Raw -ErrorAction SilentlyContinue
-    if ($null -eq $text) { return '' }
-    return $text
+    return Read-GrowingText (Join-Path $ServerDir 'logs/latest.log')
 }
 
 function Wait-ServerLog {
@@ -221,8 +231,5 @@ function Assert-JoinBotLeft {
 function Get-JoinBotLog {
     param([string]$WorkDir, [string]$Name)
     $path = Join-Path $WorkDir "bot-$Name.log"
-    if (-not (Test-Path -LiteralPath $path)) { return '' }
-    $text = Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue
-    if ($null -eq $text) { return '' }
-    return $text
+    return Read-GrowingText $path
 }
