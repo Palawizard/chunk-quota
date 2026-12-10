@@ -193,6 +193,8 @@ function Invoke-SmokeRemovals {
     $brokenHoppers = [regex]::Matches((Get-ServerLogText $serverDir).Substring($offset), 'broke minecraft:hopper at minecraft:overworld 42[23]\d ').Count
     if ($brokenHoppers -ne 1) { throw "The pass broke $brokenHoppers hoppers for one over the limit." }
     Assert-SmokeBlock -X ($x0 + 13) -Y 201 -Z ($z0 + 13) -Block 'minecraft:air'
+    # The game skips the removal of the block entity when the hopper throws while dropping.
+    Invoke-SmokeRcon -Command "data get block $($x0 + 13) 201 $($z0 + 13)" -Pattern 'not a block entity' | Out-Null
     $deadline = (Get-Date).AddSeconds(15)
     while (($items = Get-SmokeGroundItems -From "$($x0 + 12) 199 $($z0 + 12)" -To "$($x0 + 14) 203 $($z0 + 14)") -ne 'items minecraft:hopper=1') {
         if ((Get-Date) -gt $deadline) { throw "The hopper that threw dropped '$items', expected its own item." }

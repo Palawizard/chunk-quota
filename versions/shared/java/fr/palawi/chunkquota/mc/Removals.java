@@ -252,7 +252,7 @@ public final class Removals {
                 () -> budget.takeBlocks(state.now(), 1) == 1,
                 position -> {
                     BlockState block = level.getBlockState(blockPos(position));
-                    return !failedHere.contains(new FailedBlock(position, block))
+                    return !failedHere.contains(new FailedBlock(position, block.getBlock()))
                             && ChunkScan.contains(dimension.blockRules(block), rule);
                 },
                 position -> {
@@ -264,13 +264,10 @@ public final class Removals {
                             true,
                             BuiltInRegistries.BLOCK.getKey(block.getBlock()).toString(),
                             position,
-                            () -> breakBlock(level, pos, block),
+                            () -> breakBlock(level, loaded, pos, block, () -> dimension.count(chunk, rule) == before),
                             () -> level.getBlockState(pos) != block);
                     if (!done) {
-                        failedHere.add(new FailedBlock(position, block));
-                    } else if (dimension.count(chunk, rule) == before) {
-                        // It threw inside setBlockState, after the change and before the count hook.
-                        QuotaServer.blockChanged(loaded, pos, block, level.getBlockState(pos));
+                        failedHere.add(new FailedBlock(position, block.getBlock()));
                     }
                     return done;
                 });
@@ -327,20 +324,27 @@ public final class Removals {
      * {@code doTileDrops}, as {@link Block#popResource} checks it. A block the level does not change
      * (a fluid source) drops nothing. A block that throws once it is gone (a modded container whose
      * removal fails) still drops its loot.
+     *
+     * @param countUnchanged whether the count still has the block, read after an exception: the
+     *     exception then left {@code LevelChunk.setBlockState} after the change and before the count
+     *     hook
      */
-    private static boolean breakBlock(ServerLevel level, BlockPos pos, BlockState block) {
+    private static boolean breakBlock(
+            ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState block, BooleanSupplier countUnchanged) {
         BlockEntity blockEntity = level.getBlockEntity(pos);
-        List<ItemStack> drops = Block.getDrops(block, level, pos, blockEntity);
-        if (drops.isEmpty()) {
-            Item item = block.getBlock().asItem();
-            drops = item == Items.AIR ? List.of() : List.of(new ItemStack(item));
-        }
+        List<ItemStack> loot = Block.getDrops(block, level, pos, blockEntity);
+        Item item = block.getBlock().asItem();
+        List<ItemStack> drops = !loot.isEmpty() || item == Items.AIR ? loot : List.of(new ItemStack(item));
         boolean destroyed;
         try {
             destroyed = level.destroyBlock(pos, false);
         } catch (RuntimeException | LinkageError e) {
-            if (level.getBlockState(pos) != block) {
-                popAll(level, pos, drops);
+            BlockState now = level.getBlockState(pos);
+            if (now != block) {
+                if (countUnchanged.getAsBoolean()) {
+                    attempt(e, () -> finishChange(level, chunk, pos, block, now));
+                }
+                attempt(e, () -> popAll(level, pos, drops));
             }
             throw e;
         }
@@ -350,14 +354,45 @@ public final class Removals {
         return destroyed;
     }
 
+    /** Runs a step after a failure, adding its own failure to the first one. */
+    private static void attempt(Throwable first, Runnable step) {
+        try {
+            step.run();
+        } catch (RuntimeException | LinkageError next) {
+            first.addSuppressed(next);
+        }
+    }
+
     private static void popAll(ServerLevel level, BlockPos pos, List<ItemStack> drops) {
         for (ItemStack drop : drops) {
             Block.popResource(level, pos, drop);
         }
     }
 
+    /**
+     * Does what {@code LevelChunk.setBlockState} and {@code Level.setBlock} skipped when the old
+     * block threw in {@code onRemove}, after the chunk took the new state: without it the old block
+     * entity stays, the chunk may not be saved (the block would come back with its loot already
+     * dropped), clients keep the old block and neighbours are not told.
+     */
+    private static void finishChange(
+            ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState old, BlockState now) {
+        if (!now.is(old.getBlock())) {
+            level.removeBlockEntity(pos);
+        }
+        now.onPlace(level, pos, old, false);
+        chunk.setUnsaved(true);
+        QuotaServer.blockChanged(chunk, pos, old, now);
+        level.sendBlockUpdated(pos, old, now, Block.UPDATE_ALL);
+        level.blockUpdated(pos, old.getBlock());
+        old.updateIndirectNeighbourShapes(level, pos, Block.UPDATE_CLIENTS, Block.UPDATE_LIMIT - 1);
+        now.updateNeighbourShapes(level, pos, Block.UPDATE_CLIENTS, Block.UPDATE_LIMIT - 1);
+        now.updateIndirectNeighbourShapes(level, pos, Block.UPDATE_CLIENTS, Block.UPDATE_LIMIT - 1);
+        level.onBlockStateChange(pos, old, now);
+    }
+
     /** A block a pass failed to break, passed over while the same block stays at its position. */
-    private record FailedBlock(Position position, BlockState block) {}
+    private record FailedBlock(Position position, Block block) {}
 
     private void report(
             QuotaServer state,
