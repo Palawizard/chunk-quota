@@ -252,12 +252,9 @@ function Invoke-SmokeLoadRemoval {
     }
     Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 5
     Invoke-SmokeRcon -Command "forceload remove $x $z" -Pattern '^Unmarked chunk' | Out-Null
-    # The chunk stops being loaded at once, but its entities only leave once it is saved and unloaded.
-    $deadline = (Get-Date).AddSeconds(60)
-    while ((Invoke-SmokeRcon -Command "execute if entity @e[type=minecraft:cow,x=$x,y=-64,z=$z,dx=16,dy=400,dz=16]" -Pattern '^Test (passed|failed)') -match '^Test passed') {
-        if ((Get-Date) -gt $deadline) { throw "The cows of chunk 270 240 are still loaded 60 s after forceload remove." }
-        Start-Sleep -Milliseconds 500
-    }
+    # Selectors stop finding the cows as soon as the chunk loses its ticket, while they stay in memory
+    # until the chunk unloads; the count only drops when they leave memory.
+    Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 0 -Seconds 60
     $offset = Get-SmokeLogOffset
     Write-SmokeConfig (Get-SmokeRemovalRules -Remove $true -Seconds 3600 -CowLimit 2)
     Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 5 rules' | Out-Null
