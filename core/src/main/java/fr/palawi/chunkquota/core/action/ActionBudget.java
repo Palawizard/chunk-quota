@@ -55,11 +55,26 @@ public final class ActionBudget {
         return granted;
     }
 
-    private int grant(long tick, int wanted) {
+    /** Whether an entity removal may still run now, without taking it. */
+    public boolean hasEntities(long tick) {
+        return entitiesThisPass < entitiesPerPass && minuteLeft(tick) > 0;
+    }
+
+    /** Whether a block removal may still run now, without taking it. */
+    public boolean hasBlocks(long tick) {
+        return blocksThisPass < blocksPerPass && minuteLeft(tick) > 0;
+    }
+
+    private int minuteLeft(long tick) {
         while (!actionTicks.isEmpty() && tick - actionTicks.peekFirst() >= MINUTE_TICKS) {
             actionTicks.removeFirst();
         }
-        int granted = Math.max(0, Math.min(wanted, perMinute - actionTicks.size()));
+        return perMinute - actionTicks.size();
+    }
+
+    private int grant(long tick, int wanted) {
+        int left = minuteLeft(tick);
+        int granted = Math.max(0, Math.min(wanted, left));
         for (int i = 0; i < granted; i++) {
             actionTicks.addLast(tick);
         }

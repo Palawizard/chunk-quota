@@ -159,6 +159,10 @@ public final class Removals {
         }
         DimensionCounts<BlockState, EntityType<?>> dimension = state.dimension(level);
         int rule = incident.rule();
+        if (!budget.hasEntities(state.now())) {
+            LOGGER.info(ActionMessages.cappedLog(incident, dimension.count(chunk, rule) - incident.limit()));
+            return;
+        }
         List<Entity> counted = ChunkScan.entities(state, level, chunk, rule);
         boolean neverRemovedSeen = counted.stream().anyMatch(EntityDrops::neverRemoved);
         ExcessPass.Result result = ExcessPass.run(
@@ -209,6 +213,10 @@ public final class Removals {
         }
         DimensionCounts<BlockState, EntityType<?>> dimension = state.dimension(level);
         int rule = incident.rule();
+        if (!budget.hasBlocks(state.now())) {
+            LOGGER.info(ActionMessages.cappedLog(incident, dimension.count(chunk, rule) - incident.limit()));
+            return;
+        }
         ExcessPass.Result result = ExcessPass.run(
                 RemovalOrder.blocks(ChunkScan.blocks(dimension, loaded, rule)),
                 incident.limit(),
