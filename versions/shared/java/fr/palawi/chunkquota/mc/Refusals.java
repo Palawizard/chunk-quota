@@ -12,8 +12,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * Refuses a new mob (DENY-01) that would put its chunk over an entity rule's limit. Only new mobs:
  * entities loaded from disk, placed by world generation, arriving through a teleport, made by a
  * command or spared ({@link fr.palawi.chunkquota.core.count.EntityAddSource#SPARED}) are let
- * through, and so are the passengers of a vehicle let through and every entity that is not a mob.
- * Server thread only.
+ * through, and so are the passengers of a vehicle let through, the ender dragon, the wither and
+ * every entity that is not a mob. Server thread only.
  */
 public final class Refusals {
     private static final int[] NONE = new int[0];
@@ -25,9 +25,11 @@ public final class Refusals {
         QuotaServer state = QuotaServer.onServerThread();
         if (state == null
                 || !state.config().denyEntities()
-                || !(entity instanceof Mob)
                 || !(entity.level() instanceof ServerLevel level)
                 || EntityAdds.TRACKER.sourceOf(loadedFromDisk) != EntityAddSource.NEW) {
+            return false;
+        }
+        if (!(entity instanceof Mob) || EntityDrops.neverRemoved(entity)) {
             return false;
         }
         DimensionCounts<BlockState, EntityType<?>> dimension = state.dimension(level);
@@ -43,6 +45,9 @@ public final class Refusals {
         state.actions()
                 .refused(dimension.id(), chunk, state.config().rules().get(rule).name(), state.now());
         SpawnEggRefund.refused();
+        // Marked removed for the game code that keeps the mob (a raid's wave): its riders get off,
+        // so a chicken jockey's zombie is added on its own rather than on a chicken not in the level.
+        entity.discard();
         return true;
     }
 
