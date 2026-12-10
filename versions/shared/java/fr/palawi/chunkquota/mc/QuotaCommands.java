@@ -59,6 +59,10 @@ public final class QuotaCommands {
                 .then(sub("tp", Permission.COMMAND_TP)
                         .then(Commands.argument("id", IntegerArgumentType.integer(1))
                                 .executes(context -> tp(context, IntegerArgumentType.getInteger(context, "id")))))
+                .then(sub("show", Permission.COMMAND_SHOW)
+                        .then(Commands.literal("off").executes(QuotaCommands::showOff))
+                        .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                                .executes(context -> show(context, IntegerArgumentType.getInteger(context, "id")))))
                 .then(sub("alerts", Permission.COMMAND_ALERTS)
                         .then(Commands.literal("on").executes(context -> alerts(context, true)))
                         .then(Commands.literal("off").executes(context -> alerts(context, false))))
@@ -215,6 +219,36 @@ public final class QuotaCommands {
         int y = spot.onSurface() ? Game.surface(level, spot.x(), spot.z()) : spot.y();
         Game.teleport(player, level, spot.x() + 0.5, y, spot.z() + 0.5);
         send(context, List.of(CommandLines.teleported(incident)));
+        return 1;
+    }
+
+    private static int show(CommandContext<CommandSourceStack> context, int id) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        QuotaServer state = state(context);
+        if (state == null) {
+            return 0;
+        }
+        Incident incident = state.counter().incidents().get(id);
+        if (incident == null) {
+            context.getSource().sendFailure(Game.component(CommandLines.noIncident(id)));
+            return 0;
+        }
+        Markers.Answer answer = state.markers().show(state, player, incident);
+        if (!answer.shown()) {
+            context.getSource().sendFailure(Game.component(answer.line()));
+            return 0;
+        }
+        send(context, List.of(answer.line()));
+        return 1;
+    }
+
+    private static int showOff(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        QuotaServer state = state(context);
+        if (state == null) {
+            return 0;
+        }
+        send(context, List.of(state.markers().hide(player)));
         return 1;
     }
 

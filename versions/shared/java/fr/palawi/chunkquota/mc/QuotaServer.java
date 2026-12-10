@@ -42,6 +42,7 @@ public final class QuotaServer {
     private static volatile QuotaServer current;
 
     private final MinecraftServer server;
+    private final Config config;
     private final String configError;
     private final ChunkCounter<BlockState, EntityType<?>> counter;
     private final RecountSchedule<RecountTarget> recount;
@@ -49,6 +50,8 @@ public final class QuotaServer {
             new Reference2ObjectOpenHashMap<>();
     private final UnplacedIncidents unplaced;
     private final StaffAlerts alerts;
+    private final QuotaActions actions;
+    private final Markers markers;
     private List<String> unknownTargets;
     private final boolean reloadWroteDefaults;
     private long ticks;
@@ -67,6 +70,7 @@ public final class QuotaServer {
     private QuotaServer(
             MinecraftServer server, Config config, String configError, QuotaServer previous, boolean wroteDefaults) {
         this.server = server;
+        this.config = config;
         this.configError = configError;
         this.reloadWroteDefaults = wroteDefaults;
         RuleSet rules = config.rules();
@@ -105,6 +109,8 @@ public final class QuotaServer {
                 config.alertsCooldownSeconds(),
                 config.alertsMaxLinesPerMinute(),
                 previous == null ? null : previous.alerts);
+        actions = new QuotaActions(config, previous == null ? null : previous.actions);
+        markers = previous == null ? new Markers() : previous.markers;
     }
 
     /** Reads the config (CFG-02) and starts counting; called before the levels load. */
@@ -202,6 +208,10 @@ public final class QuotaServer {
 
     public ChunkCounter<BlockState, EntityType<?>> counter() {
         return counter;
+    }
+
+    Markers markers() {
+        return markers;
     }
 
     public StaffAlerts alerts() {
@@ -326,14 +336,27 @@ public final class QuotaServer {
         count.dimension().entityRemoved(count.chunk(), count.rules(), unloaded, state.now());
     }
 
-    private static QuotaServer onServerThread() {
+    /** A counted entity that became exempt (RULE-02) leaves the counts, as a removal would. */
+    static void exempted(Entity entity) {
+        entityRemoved(entity, Entity.RemovalReason.DISCARDED);
+    }
+
+    static QuotaServer onServerThread() {
         QuotaServer state = current;
         return state != null && state.server.isSameThread() ? state : null;
     }
 
     /** The ticks this server ran with the game: {@code /tick freeze} stops them, and a reload keeps them. */
-    private long now() {
+    long now() {
         return ticks;
+    }
+
+    Config config() {
+        return config;
+    }
+
+    QuotaActions actions() {
+        return actions;
     }
 
     DimensionCounts<BlockState, EntityType<?>> dimension(Level level) {
@@ -347,12 +370,14 @@ public final class QuotaServer {
 
     private void tick() {
         placeRemaining();
+        markers.tick(server);
         if (!Game.runsNormally(server)) {
             return;
         }
         ticks++;
         counter.incidents().tick(now(), this::logClosed);
         alerts.tick(now());
+        actions.tick(this);
         if (recount.tick(this::recountTargets, this::recount)) {
             LOGGER.debug(
                     "[{}] recount pass done: {} chunks, {} with drift", ModInfo.MOD_ID, recountedChunks, driftChunks);
@@ -419,17 +444,8 @@ public final class QuotaServer {
         alerts.opened(incident, overInChunk(incident), now());
     }
 
-    private List<AlertMessages.RuleCount> overInChunk(Incident incident) {
-        DimensionCounts<BlockState, EntityType<?>> dimension = counter.dimension(incident.dimension());
-        List<AlertMessages.RuleCount> over = new ArrayList<>();
-        for (int rule = 0; rule < counter.rules().size(); rule++) {
-            int limit = counter.rules().get(rule).limit();
-            int count = rule == incident.rule() ? incident.count() : dimension.count(incident.chunk(), rule);
-            if (dimension.applies(rule) && count > limit) {
-                over.add(new AlertMessages.RuleCount(counter.rules().get(rule).name(), count, limit));
-            }
-        }
-        return over;
+    List<AlertMessages.RuleCount> overInChunk(Incident incident) {
+        return AlertMessages.overInChunk(incident, counter.rules(), counter.dimension(incident.dimension()));
     }
 
     /**
@@ -478,7 +494,7 @@ public final class QuotaServer {
         announce(incident);
     }
 
-    private ServerLevel level(String dimensionId) {
+    ServerLevel level(String dimensionId) {
         for (ServerLevel level : server.getAllLevels()) {
             if (Game.dimensionId(level).equals(dimensionId)) {
                 return level;

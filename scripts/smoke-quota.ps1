@@ -337,13 +337,19 @@ function Invoke-SmokeQuota {
         foreach ($name in 'StaffBot', 'PlainBot') {
             $offset = Get-SmokeLogOffset
             $bots += Start-JoinBotProcess -JavaExe $JavaExe -ClassDir 'join-bot' -WorkDir $serverDir -Port $ServerPort `
-                -Protocol $settings.Protocol -Name $name -StaySeconds 240 -ViewDistance 4
+                -Protocol $settings.Protocol -Name $name -StaySeconds 360 -ViewDistance 4
             Wait-SmokeLog -Offset $offset -Pattern "$name\[[^\]]*\] logged in" -Seconds 120 | Out-Null
         }
         Invoke-SmokeRcon -Command 'op StaffBot' -Pattern 'Made StaffBot a server operator|Nothing changed' | Out-Null
         Invoke-SmokeRcon -Command 'deop PlainBot' -Pattern 'Made PlainBot no longer a server operator|Nothing changed' | Out-Null
         $starter = Invoke-SmokeStarterRules
         Invoke-SmokeReloadedRules -Starter $starter
+        Invoke-SmokeDenials
+        Invoke-SmokeDenialSources
+        Invoke-SmokeVillage
+        Invoke-SmokeRemovals
+        Invoke-SmokeLoadRemoval
+        Invoke-SmokeMarkers
     } finally {
         foreach ($bot in $bots) { Stop-ProcessTree $bot }
     }

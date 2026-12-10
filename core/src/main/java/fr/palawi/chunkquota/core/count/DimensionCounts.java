@@ -251,6 +251,59 @@ public final class DimensionCounts<B, E> {
         return tallies.count(chunk, rule);
     }
 
+    /**
+     * The first rule that one more block or entity of {@code added} would put over its limit in the
+     * chunk (DENY-01, DENY-02), or -1. A rule of {@code replaced}, the rules of the block that
+     * would be replaced, keeps its count and is never over this way.
+     */
+    public int overWithOneMore(long chunk, int[] added, int[] replaced) {
+        for (int rule : added) {
+            if (!contains(replaced, rule)
+                    && count(chunk, rule) >= counter.rules.get(rule).limit()) {
+                return rule;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * The first rule that a placement of several blocks would put over its limit in the chunk
+     * (DENY-02), or -1: {@code added} holds the rules of each block placed (both halves of a door
+     * or a bed), {@code replaced} those of each block they replace. A rule only goes up by the
+     * blocks it gains.
+     */
+    public int overWith(long chunk, int[][] added, int[][] replaced) {
+        for (int[] part : added) {
+            for (int rule : part) {
+                int gained = occurrences(added, rule) - occurrences(replaced, rule);
+                if (gained > 0
+                        && count(chunk, rule) + gained > counter.rules.get(rule).limit()) {
+                    return rule;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int occurrences(int[][] parts, int rule) {
+        int found = 0;
+        for (int[] part : parts) {
+            if (contains(part, rule)) {
+                found++;
+            }
+        }
+        return found;
+    }
+
+    private static boolean contains(int[] rules, int rule) {
+        for (int r : rules) {
+            if (r == rule) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Gives every chunk whose count of {@code rule} is above zero. */
     public void forEachCount(int rule, ChunkTallies.ChunkCount consumer) {
         (counter.rules.get(rule).kind() == RuleKind.BLOCKS ? blocks : entities).forEachCount(rule, consumer);

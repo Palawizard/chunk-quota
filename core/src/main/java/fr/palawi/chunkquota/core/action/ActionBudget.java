@@ -26,6 +26,16 @@ public final class ActionBudget {
         this.perMinute = perMinute;
     }
 
+    /**
+     * The budget for a reloaded config: the actions of the last minute still count, so the
+     * server-wide cap holds over a reload.
+     */
+    public ActionBudget reloaded(int newEntitiesPerPass, int newBlocksPerPass, int newPerMinute) {
+        ActionBudget next = new ActionBudget(newEntitiesPerPass, newBlocksPerPass, newPerMinute);
+        next.actionTicks.addAll(actionTicks);
+        return next;
+    }
+
     public void startPass() {
         entitiesThisPass = 0;
         blocksThisPass = 0;
@@ -45,11 +55,21 @@ public final class ActionBudget {
         return granted;
     }
 
-    private int grant(long tick, int wanted) {
+    /** Whether a block removal may still run now, without taking it. */
+    public boolean hasBlocks(long tick) {
+        return blocksThisPass < blocksPerPass && minuteLeft(tick) > 0;
+    }
+
+    private int minuteLeft(long tick) {
         while (!actionTicks.isEmpty() && tick - actionTicks.peekFirst() >= MINUTE_TICKS) {
             actionTicks.removeFirst();
         }
-        int granted = Math.max(0, Math.min(wanted, perMinute - actionTicks.size()));
+        return perMinute - actionTicks.size();
+    }
+
+    private int grant(long tick, int wanted) {
+        int left = minuteLeft(tick);
+        int granted = Math.max(0, Math.min(wanted, left));
         for (int i = 0; i < granted; i++) {
             actionTicks.addLast(tick);
         }

@@ -6,8 +6,9 @@ import java.util.Locale;
 
 /**
  * The world changes the smoke test checks on the client side, each turned into one log line:
- * entities added and removed, block updates, and inventory slot updates. Layouts are those of the
- * 1.21.1 packets ({@code ClientboundAddEntityPacket}, {@code ClientboundRemoveEntitiesPacket},
+ * entities added, given their data and removed, block updates, and inventory slot updates. Layouts
+ * are those of the 1.21.1 packets ({@code ClientboundAddEntityPacket},
+ * {@code ClientboundSetEntityDataPacket}, {@code ClientboundRemoveEntitiesPacket},
  * {@code ClientboundBlockUpdatePacket}, {@code ClientboundSectionBlocksUpdatePacket},
  * {@code ClientboundContainerSetSlotPacket}). Ids are the protocol ids of the registries (entity
  * types, items) and of block states; the smoke test gets them from the test mod. A packet is
@@ -25,6 +26,11 @@ final class JoinBotWorld {
         double y = packet.readDouble();
         double z = packet.readDouble();
         return String.format(Locale.ROOT, "entity add %d type %d at %.1f %.1f %.1f", id, type, x, y, z);
+    }
+
+    /** The data values themselves are not decoded: their layout depends on each value's type. */
+    static String entityData(DataInputStream packet) throws IOException {
+        return "entity data " + JoinBot.readVarInt(packet);
     }
 
     static String removeEntities(DataInputStream packet) throws IOException {
@@ -74,6 +80,35 @@ final class JoinBotWorld {
         int count = JoinBot.readVarInt(packet);
         String item = count > 0 ? String.valueOf(JoinBot.readVarInt(packet)) : "none";
         return "slot container " + container + " slot " + slot + " item " + item + " count " + count;
+    }
+
+    /**
+     * The non-empty slots as {@code slot:item*count}, read up to the first item with added data
+     * components, which have no length prefix to skip them; the items the smoke test gives have none.
+     */
+    static String containerSetContent(DataInputStream packet) throws IOException {
+        int container = packet.readUnsignedByte();
+        int state = JoinBot.readVarInt(packet);
+        int slots = JoinBot.readVarInt(packet);
+        StringBuilder items = new StringBuilder();
+        for (int slot = 0; slot < slots; slot++) {
+            int count = JoinBot.readVarInt(packet);
+            if (count <= 0) {
+                continue;
+            }
+            int item = JoinBot.readVarInt(packet);
+            int added = JoinBot.readVarInt(packet);
+            int removed = JoinBot.readVarInt(packet);
+            if (added > 0) {
+                items.append(" unread from ").append(slot);
+                break;
+            }
+            for (int i = 0; i < removed; i++) {
+                JoinBot.readVarInt(packet);
+            }
+            items.append(' ').append(slot).append(':').append(item).append('*').append(count);
+        }
+        return "content container " + container + " state " + state + " slots " + slots + " items" + items;
     }
 
     private static String block(int x, int y, int z, int state) {

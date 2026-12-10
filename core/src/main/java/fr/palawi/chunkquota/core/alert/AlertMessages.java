@@ -6,7 +6,9 @@ import fr.palawi.chunkquota.core.alert.AlertLine.ClickAction;
 import fr.palawi.chunkquota.core.alert.AlertLine.Color;
 import fr.palawi.chunkquota.core.alert.AlertLine.Part;
 import fr.palawi.chunkquota.core.count.ChunkKeys;
+import fr.palawi.chunkquota.core.count.DimensionCounts;
 import fr.palawi.chunkquota.core.incident.Incident;
+import fr.palawi.chunkquota.core.rules.RuleSet;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,6 +42,23 @@ public final class AlertMessages {
         return new AlertLine(parts);
     }
 
+    /**
+     * Every rule over its limit in the incident's chunk, for the hover, in rule order: the
+     * incident's own rule at its last count, the others at their count now, and only the rules that
+     * apply in the incident's dimension.
+     */
+    public static List<RuleCount> overInChunk(Incident incident, RuleSet rules, DimensionCounts<?, ?> dimension) {
+        List<RuleCount> over = new ArrayList<>();
+        for (int rule = 0; rule < rules.size(); rule++) {
+            int limit = rules.get(rule).limit();
+            int count = rule == incident.rule() ? incident.count() : dimension.count(incident.chunk(), rule);
+            if (dimension.applies(rule) && count > limit) {
+                over.add(new RuleCount(rules.get(rule).name(), count, limit));
+            }
+        }
+        return over;
+    }
+
     /** The console and log line of a new incident: the staff line without buttons, plus the chunk. */
     public static String consoleOpened(Incident incident) {
         String line = PREFIX + summary(incident) + " at " + incident.dimension() + " " + where(incident);
@@ -50,6 +69,15 @@ public final class AlertMessages {
     public static String consoleClosed(Incident incident) {
         return PREFIX + "#" + incident.id() + " " + incident.ruleName() + " closed at " + incident.count() + "/"
                 + incident.limit() + " in " + incident.dimension() + " " + chunk(incident);
+    }
+
+    /**
+     * What follows the name of the refused block or mob in the action bar message to the player
+     * (DENY-02, MSG-01): {@code Hopper limit reached in this chunk (32)}, the name translated by
+     * the client.
+     */
+    public static String limitReached(int limit) {
+        return " limit reached in this chunk (" + limit + ")";
     }
 
     /** The line that stands for the lines the server-wide cap held back. */
@@ -75,7 +103,7 @@ public final class AlertMessages {
         return "chunk " + ChunkKeys.x(incident.chunk()) + " " + ChunkKeys.z(incident.chunk());
     }
 
-    private static String hover(Incident incident, List<RuleCount> overInChunk) {
+    static String hover(Incident incident, List<RuleCount> overInChunk) {
         StringBuilder out = new StringBuilder("Chunk ")
                 .append(ChunkKeys.x(incident.chunk()))
                 .append(' ')

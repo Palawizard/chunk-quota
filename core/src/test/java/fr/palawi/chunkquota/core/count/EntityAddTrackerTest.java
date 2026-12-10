@@ -1,9 +1,8 @@
 package fr.palawi.chunkquota.core.count;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class EntityAddTrackerTest {
@@ -29,6 +28,28 @@ class EntityAddTrackerTest {
     }
 
     @Test
+    void anAddDuringACommandComesFromTheCommandUnlessItIsATeleport() {
+        tracker.enterCommand();
+        assertEquals(EntityAddSource.COMMAND, tracker.sourceOf(false));
+        tracker.enterTeleport();
+        assertEquals(EntityAddSource.TELEPORT, tracker.sourceOf(false));
+        tracker.exitTeleport();
+        tracker.exitCommand();
+        assertEquals(EntityAddSource.NEW, tracker.sourceOf(false));
+    }
+
+    @Test
+    void anAddDuringASparedCallIsSparedUnlessACommandMadeIt() {
+        tracker.enterSpared();
+        assertEquals(EntityAddSource.SPARED, tracker.sourceOf(false));
+        tracker.enterCommand();
+        assertEquals(EntityAddSource.COMMAND, tracker.sourceOf(false));
+        tracker.exitCommand();
+        tracker.exitSpared();
+        assertEquals(EntityAddSource.NEW, tracker.sourceOf(false));
+    }
+
+    @Test
     void nestedCallsEndWithTheOuterOne() {
         tracker.enterWorldGeneration();
         tracker.enterWorldGeneration();
@@ -40,12 +61,16 @@ class EntityAddTrackerTest {
 
     @Test
     void clearsTheMarkOfACallThatEndedWithAnException() {
-        assertFalse(tracker.clearLeftMarks());
+        assertEquals(List.of(), tracker.clearLeftMarks());
         tracker.enterTeleport();
         tracker.enterWorldGeneration();
-        assertTrue(tracker.clearLeftMarks());
+        tracker.enterCommand();
+        tracker.enterSpared();
+        assertEquals(List.of("world generation", "teleport", "command", "spared add"), tracker.clearLeftMarks());
         assertEquals(EntityAddSource.NEW, tracker.sourceOf(false));
-        assertFalse(tracker.clearLeftMarks());
+        assertEquals(List.of(), tracker.clearLeftMarks());
+        tracker.enterSpared();
+        assertEquals(List.of("spared add"), tracker.clearLeftMarks());
     }
 
     @Test

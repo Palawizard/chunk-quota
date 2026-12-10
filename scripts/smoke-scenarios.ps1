@@ -11,10 +11,15 @@
 #     entity add from each source, entity chunk change, entity removal, block placement by a
 #     dispenser. The trace logs each hook once per boot, so a wait proves that the hook was
 #     reached during the boot, not that this step reached it.
-# Then the quota scenarios of smoke-quota.ps1, and a second boot with a broken config file.
+# Then the quota scenarios of smoke-quota.ps1, the action scenarios of smoke-actions.ps1, the
+# removal scenarios of smoke-removals.ps1 and the marker scenarios of smoke-markers.ps1, and a
+# second boot with a broken config file.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 . (Join-Path $PSScriptRoot 'smoke-quota.ps1')
+. (Join-Path $PSScriptRoot 'smoke-actions.ps1')
+. (Join-Path $PSScriptRoot 'smoke-removals.ps1')
+. (Join-Path $PSScriptRoot 'smoke-markers.ps1')
 
 function Get-SmokeServerProperties {
     # Operators get level 2, the staff level: /chunkquota reload, at level 3, stays refused to them.
@@ -68,13 +73,13 @@ function Wait-JoinBotSettled {
     # before its next tick, the server measures the move from the position of its last tick, finds
     # it too quick and sends the player back with a new teleport; until the client confirms it, the
     # server ignores the use of an item on a block. Settled: no new teleport for one second.
-    param([int]$Seconds = 10)
+    param([int]$Seconds = 10, [string]$Name = 'SmokeBot')
     $deadline = (Get-Date).AddSeconds($Seconds)
     $teleports = -1
     while ($true) {
-        $count = ([regex]::Matches((Get-JoinBotLog $serverDir 'SmokeBot'), '(?m)^\[join-bot\] at ')).Count
+        $count = ([regex]::Matches((Get-JoinBotLog $serverDir $Name), '(?m)^\[join-bot\] at ')).Count
         if ($count -eq $teleports) { return }
-        if ((Get-Date) -gt $deadline) { throw "The join bot was still being teleported after $Seconds s." }
+        if ((Get-Date) -gt $deadline) { throw "The join bot $Name was still being teleported after $Seconds s." }
         $teleports = $count
         Start-Sleep -Seconds 1
     }
@@ -209,7 +214,10 @@ function Invoke-SmokeScenarios {
     param([string]$JavaExe, [string[]]$LaunchArgs)
 
     $traceArgs = @("-D$($modProps['mod_id']).hookTrace=true") + $LaunchArgs
-    Invoke-Server -JavaExe $JavaExe -LaunchArgs $traceArgs -Boot 'boot 1: command, join, hooks and quotas' -WhileRunning {
+    # The removal scenarios log the water sources the level cannot break, and the zombie and the
+    # hopper whose drops throw.
+    Invoke-Server -JavaExe $JavaExe -LaunchArgs $traceArgs -Boot 'boot 1: command, join, hooks and quotas' `
+        -ExpectedModError '/WARN\].*could not break minecraft:water at minecraft:the_end |/ERROR\].* zombies: could not remove minecraft:zombie at minecraft:overworld 4227 200 4003$|/ERROR\].* hoppers: broke minecraft:hopper at minecraft:overworld 4237 201 4013, .*but an error was thrown' -WhileRunning {
         $expected = [regex]::Escape("$($modProps['mod_name']) $($modProps['mod_version'])")
         Invoke-SmokeRcon -Command $modProps['mod_id'] -Pattern "^$expected$" | Out-Null
         Invoke-SmokeJoin -JavaExe $JavaExe

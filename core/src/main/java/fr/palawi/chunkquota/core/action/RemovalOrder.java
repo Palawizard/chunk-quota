@@ -8,10 +8,9 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * Which blocks or entities of a chunk over a rule's limit are removed (REM-01, REM-02). The
- * targets are sorted in a fixed removal order, so passes agree with each other and the result
- * does not depend on load order, and the excess over the limit is taken from the front, at most
- * {@code max} of them.
+ * The fixed order in which the blocks or entities of a chunk over a rule's limit are removed
+ * (REM-01, REM-02) and marked (CMD-04), so passes agree with each other and the result does not
+ * depend on load order. {@link ExcessPass} takes the excess from the front.
  */
 public final class RemovalOrder {
     /** Highest y first, then x, then z. */
@@ -22,26 +21,19 @@ public final class RemovalOrder {
 
     private RemovalOrder() {}
 
-    /**
-     * The excess entities to remove, lowest UUID first.
-     *
-     * @param counted the counted entities of the rule in the chunk (exempt ones left out)
-     */
-    public static <T> List<T> entities(List<T> counted, Function<T, UUID> uuid, int limit, int max) {
-        return excess(counted, Comparator.comparing(uuid), limit, max);
+    /** The entities, lowest UUID first; a sorted copy. */
+    public static <T> List<T> entities(List<T> counted, Function<T, UUID> uuid) {
+        return sorted(counted, Comparator.comparing(uuid));
     }
 
-    /** The block positions to remove, from the top. */
-    public static List<Position> blocks(List<Position> counted, int limit, int max) {
-        return excess(counted, BLOCKS, limit, max);
+    /** The block positions, from the top; a sorted copy. */
+    public static List<Position> blocks(List<Position> counted) {
+        return sorted(counted, BLOCKS);
     }
 
-    private static <T> List<T> excess(List<T> counted, Comparator<? super T> order, int limit, int max) {
-        if (counted.size() <= limit || max <= 0) {
-            return List.of();
-        }
+    private static <T> List<T> sorted(List<T> counted, Comparator<? super T> order) {
         List<T> sorted = new ArrayList<>(counted);
         sorted.sort(order);
-        return List.copyOf(sorted.subList(0, Math.min(sorted.size() - limit, max)));
+        return sorted;
     }
 }
