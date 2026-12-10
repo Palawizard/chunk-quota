@@ -34,7 +34,7 @@ final class EntityDrops {
     static void remove(Entity entity, ServerLevel level) {
         boolean drops = level.getGameRules().getBoolean(GameRules.RULE_DOENTITYDROPS);
         if (entity instanceof MinecartTNT minecart) {
-            // Its own destroy primes the TNT of a moving minecart.
+            // destroy(DamageSource) would prime the TNT of a moving minecart; destroy(Item) only drops it.
             minecart.destroy(Items.TNT_MINECART);
         } else if (entity instanceof VehicleEntity vehicle) {
             // Drops the vehicle, and the contents of a chest boat or minecart, under doEntityDrops.
