@@ -26,6 +26,16 @@ public final class ActionBudget {
         this.perMinute = perMinute;
     }
 
+    /**
+     * The budget for a reloaded config: the actions of the last minute still count, so the
+     * server-wide cap holds over a reload.
+     */
+    public ActionBudget reloaded(int newEntitiesPerPass, int newBlocksPerPass, int newPerMinute) {
+        ActionBudget next = new ActionBudget(newEntitiesPerPass, newBlocksPerPass, newPerMinute);
+        next.actionTicks.addAll(actionTicks);
+        return next;
+    }
+
     public void startPass() {
         entitiesThisPass = 0;
         blocksThisPass = 0;

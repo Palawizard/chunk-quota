@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 class RemovalOrderTest {
     @Test
-    void removesTheExcessEntitiesByUuid() {
+    void ordersEntitiesByUuidWhateverTheLoadOrder() {
         List<UUID> cows = new ArrayList<>();
         Random random = new Random(42);
         for (int i = 0; i < 40; i++) {
@@ -21,34 +21,21 @@ class RemovalOrderTest {
         }
         List<UUID> sorted = new ArrayList<>(cows);
         Collections.sort(sorted);
-        List<UUID> removed = RemovalOrder.entities(cows, Function.identity(), 30, 50);
-        assertEquals(sorted.subList(0, 10), removed);
+        assertEquals(sorted, RemovalOrder.entities(cows, Function.identity()));
         Collections.shuffle(cows, random);
-        assertEquals(removed, RemovalOrder.entities(cows, Function.identity(), 30, 50));
+        assertEquals(sorted, RemovalOrder.entities(cows, Function.identity()));
     }
 
     @Test
-    void capsTheEntitiesOfAPass() {
-        List<UUID> cows = new ArrayList<>();
-        for (int i = 0; i < 100; i++) {
-            cows.add(new UUID(0, i));
-        }
-        List<UUID> removed = RemovalOrder.entities(cows, Function.identity(), 30, 50);
-        assertEquals(50, removed.size());
-        assertEquals(new UUID(0, 0), removed.get(0));
-        assertEquals(new UUID(0, 49), removed.get(49));
+    void leavesTheCountedListAsItIs() {
+        List<UUID> cows = new ArrayList<>(List.of(new UUID(0, 2), new UUID(0, 1)));
+        RemovalOrder.entities(cows, Function.identity());
+        assertEquals(List.of(new UUID(0, 2), new UUID(0, 1)), cows);
     }
 
     @Test
-    void removesNothingAtOrUnderTheLimit() {
-        List<UUID> cows = List.of(new UUID(0, 1), new UUID(0, 2));
-        assertEquals(List.of(), RemovalOrder.entities(cows, Function.identity(), 2, 50));
-        assertEquals(List.of(), RemovalOrder.entities(cows, Function.identity(), 1, 0));
-    }
-
-    @Test
-    void removesBlocksFromTheTop() {
-        // 40 hoppers in a column of 10 levels, 4 per level, over a limit of 32.
+    void ordersBlocksFromTheTop() {
+        // 40 hoppers in a column of 10 levels, 4 per level.
         List<Position> hoppers = new ArrayList<>();
         for (int y = 60; y < 70; y++) {
             for (int x = 0; x < 2; x++) {
@@ -58,7 +45,6 @@ class RemovalOrderTest {
             }
         }
         Collections.shuffle(hoppers, new Random(7));
-        List<Position> removed = RemovalOrder.blocks(hoppers, 32, 16);
         assertEquals(
                 List.of(
                         new Position(0, 69, 0),
@@ -69,7 +55,7 @@ class RemovalOrderTest {
                         new Position(0, 68, 1),
                         new Position(1, 68, 0),
                         new Position(1, 68, 1)),
-                removed);
+                RemovalOrder.blocks(hoppers).subList(0, 8));
     }
 
     @Test
@@ -85,7 +71,8 @@ class RemovalOrderTest {
                         new Position(0, 70, 0),
                         new Position(-3, 64, 2),
                         new Position(-3, 64, 9),
-                        new Position(5, 64, 0)),
-                RemovalOrder.blocks(blocks, 1, 16));
+                        new Position(5, 64, 0),
+                        new Position(9, 10, 9)),
+                RemovalOrder.blocks(blocks));
     }
 }
