@@ -8,7 +8,8 @@
 #   - StaffBot (op level 2, so chunkquota.bypass) places a hopper over the limit: placed;
 #   - cows summoned by command over the limit are let through; PlainBot's cow egg is refused and
 #     given back, and so is a dispenser's, the second refusal folded into a later line.
-# In the same chunk: an armor stand placed by PlainBot and a boat from a dispenser are let through
+# A reload to rules without the hoppers rule closes the hopper incidents, each logged, and answers
+# their number. In the same chunk: an armor stand placed by PlainBot and a boat from a dispenser are let through
 # over a limit of 0, a spawner spawns no cow and breeding gives no baby; a village generated for
 # the test keeps its villagers with a limit of 0.
 # Then, in the next chunk east, a scene built with the removals off, which a reload turns on:
@@ -22,7 +23,8 @@
 # removes 3 of them at once.
 # Then the markers of show (CMD-04): StaffBot alone gets a box around each of the top 3 hoppers
 # and at 3 cows, each with its data, plus a label; they go after their lifetime of 3 s, when a new
-# show replaces them, and on show off.
+# show replaces them, and on show off. Last, StaffBot sends PlainBot to an incident with execute as:
+# the command node is checked on StaffBot.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 $denyRules = @'
