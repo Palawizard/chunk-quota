@@ -9,11 +9,11 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Refuses a new mob (DENY-01) that would put its chunk over an entity rule's limit. Only new mobs:
+ * Refuses a new mob (DENY-01) that would put its chunk over an entity rule's limit. Never refused:
  * entities loaded from disk, placed by world generation, arriving through a teleport, made by a
- * command or spared ({@link fr.palawi.chunkquota.core.count.EntityAddSource#SPARED}) are let
- * through, and so are the passengers of a vehicle let through, the ender dragon, the wither and
- * every entity that is not a mob. Server thread only.
+ * command or spared ({@link fr.palawi.chunkquota.core.count.EntityAddSource#SPARED}), the
+ * passengers of an accepted vehicle, the ender dragon, the wither and every entity that is not a
+ * mob. Server thread only.
  */
 public final class Refusals {
     private static final int[] NONE = new int[0];
