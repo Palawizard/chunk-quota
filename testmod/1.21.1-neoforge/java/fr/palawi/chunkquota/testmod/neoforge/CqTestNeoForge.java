@@ -5,16 +5,22 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import java.util.Map;
+import java.util.TreeMap;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -28,7 +34,9 @@ import org.slf4j.LoggerFactory;
  *   <li>{@code id entity|item|block <id>} answers the protocol id the join bot logs for that entity
  *       type, item or block (its default state);
  *   <li>{@code actionbar <player> <text>} sends the text to that player's action bar as a mod does,
- *       through the overlay flag of a system message.
+ *       through the overlay flag of a system message;
+ *   <li>{@code items <from> <to>} answers the total count of each item lying on the ground in the
+ *       box, by item id.
  * </ul>
  */
 @Mod("cqtest")
@@ -53,7 +61,11 @@ public final class CqTestNeoForge {
                 .then(Commands.literal("actionbar")
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.argument("text", StringArgumentType.greedyString())
-                                        .executes(CqTestNeoForge::actionBar)))));
+                                        .executes(CqTestNeoForge::actionBar))))
+                .then(Commands.literal("items")
+                        .then(Commands.argument("from", BlockPosArgument.blockPos())
+                                .then(Commands.argument("to", BlockPosArgument.blockPos())
+                                        .executes(CqTestNeoForge::items)))));
     }
 
     private static <T> LiteralArgumentBuilder<CommandSourceStack> idOf(String kind, Registry<T> registry) {
@@ -80,6 +92,19 @@ public final class CqTestNeoForge {
         ServerPlayer player = EntityArgument.getPlayer(context, "player");
         player.displayClientMessage(Component.literal(StringArgumentType.getString(context, "text")), true);
         return answer(context, "actionbar sent to " + player.getGameProfile().getName());
+    }
+
+    private static int items(CommandContext<CommandSourceStack> context) {
+        AABB box = AABB.encapsulatingFullBlocks(
+                BlockPosArgument.getBlockPos(context, "from"), BlockPosArgument.getBlockPos(context, "to"));
+        Map<String, Integer> totals = new TreeMap<>();
+        for (ItemEntity item : context.getSource().getLevel().getEntitiesOfClass(ItemEntity.class, box)) {
+            ItemStack stack = item.getItem();
+            totals.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+        }
+        StringBuilder text = new StringBuilder("items");
+        totals.forEach((id, count) -> text.append(' ').append(id).append('=').append(count));
+        return answer(context, text.toString());
     }
 
     private static int answer(CommandContext<CommandSourceStack> context, String text) {
