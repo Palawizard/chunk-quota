@@ -26,6 +26,16 @@ public final class ActionMessages {
     }
 
     /**
+     * The log line of a removal that threw once its target was gone: {@code [Chunk Quota] #4 hoppers:
+     * broke minecraft:hopper at minecraft:overworld 1 2 3, over the limit of 32, but an error was
+     * thrown, so part of what it held may be lost}.
+     */
+    public static String removedWithErrorLog(Incident incident, boolean block, String target, Position position) {
+        return removedLog(incident, block, target, position)
+                + ", but an error was thrown, so part of what it held may be lost";
+    }
+
+    /**
      * The log line of a removal that left its target in place: {@code [Chunk Quota] #4 hoppers:
      * could not break minecraft:water at minecraft:overworld 1 2 3}.
      */

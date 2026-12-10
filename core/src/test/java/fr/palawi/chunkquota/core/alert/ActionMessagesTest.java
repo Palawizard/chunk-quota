@@ -47,6 +47,14 @@ class ActionMessagesTest {
     }
 
     @Test
+    void logsARemovalThatThrewOnceItsTargetWasGone() {
+        assertEquals(
+                "[Chunk Quota] #1 hoppers: broke minecraft:hopper at minecraft:overworld 1 2 3, over the limit"
+                        + " of 32, but an error was thrown, so part of what it held may be lost",
+                ActionMessages.removedWithErrorLog(hoppers(), true, "minecraft:hopper", new Position(1, 2, 3)));
+    }
+
+    @Test
     void logsARemovalThatLeftItsTarget() {
         Incident incident = hoppers();
         assertEquals(

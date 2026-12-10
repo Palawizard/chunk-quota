@@ -250,11 +250,15 @@ public final class Removals {
                 incident.limit(),
                 () -> dimension.count(chunk, rule),
                 () -> budget.takeBlocks(state.now(), 1) == 1,
-                position -> !failedHere.contains(position)
-                        && ChunkScan.contains(dimension.blockRules(level.getBlockState(blockPos(position))), rule),
+                position -> {
+                    BlockState block = level.getBlockState(blockPos(position));
+                    return !failedHere.contains(new FailedBlock(position, block))
+                            && ChunkScan.contains(dimension.blockRules(block), rule);
+                },
                 position -> {
                     BlockPos pos = blockPos(position);
                     BlockState block = level.getBlockState(pos);
+                    int before = dimension.count(chunk, rule);
                     boolean done = act(
                             incident,
                             true,
@@ -263,7 +267,10 @@ public final class Removals {
                             () -> breakBlock(level, pos, block),
                             () -> level.getBlockState(pos) != block);
                     if (!done) {
-                        failedHere.add(position);
+                        failedHere.add(new FailedBlock(position, block));
+                    } else if (dimension.count(chunk, rule) == before) {
+                        // It threw inside setBlockState, after the change and before the count hook.
+                        QuotaServer.blockChanged(loaded, pos, block, level.getBlockState(pos));
                     }
                     return done;
                 });
@@ -282,7 +289,8 @@ public final class Removals {
      * block whose loot fails), is logged as failed and the pass goes on: thrown from the server
      * tick, the exception would stop the server, and the next pass after a restart would hit the
      * same target. One that throws once its target is gone (while dropping its loot) is logged as
-     * done, with the exception.
+     * done, with the exception and a warning that part of the loot may be lost. A linkage error (a
+     * modded loot that needs a missing optional mod) is caught as well, for the same reason.
      *
      * @param gone whether the target has left the level, read after an exception
      */
@@ -296,11 +304,11 @@ public final class Removals {
         boolean done;
         try {
             done = removal.getAsBoolean();
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             done = gone.getAsBoolean();
             LOGGER.error(
                     done
-                            ? ActionMessages.removedLog(incident, isBlock, target, position)
+                            ? ActionMessages.removedWithErrorLog(incident, isBlock, target, position)
                             : ActionMessages.failedLog(incident, isBlock, target, position),
                     e);
             return done;
@@ -317,7 +325,8 @@ public final class Removals {
      * Breaks a block with its loot, or its own item when the loot gives nothing (the top half of a
      * door, glass); its container drops its contents as it is removed. Drops follow
      * {@code doTileDrops}, as {@link Block#popResource} checks it. A block the level does not change
-     * (a fluid source) drops nothing.
+     * (a fluid source) drops nothing. A block that throws once it is gone (a modded container whose
+     * removal fails) still drops its loot.
      */
     private static boolean breakBlock(ServerLevel level, BlockPos pos, BlockState block) {
         BlockEntity blockEntity = level.getBlockEntity(pos);
@@ -326,14 +335,29 @@ public final class Removals {
             Item item = block.getBlock().asItem();
             drops = item == Items.AIR ? List.of() : List.of(new ItemStack(item));
         }
-        if (!level.destroyBlock(pos, false)) {
-            return false;
+        boolean destroyed;
+        try {
+            destroyed = level.destroyBlock(pos, false);
+        } catch (RuntimeException | LinkageError e) {
+            if (level.getBlockState(pos) != block) {
+                popAll(level, pos, drops);
+            }
+            throw e;
         }
+        if (destroyed) {
+            popAll(level, pos, drops);
+        }
+        return destroyed;
+    }
+
+    private static void popAll(ServerLevel level, BlockPos pos, List<ItemStack> drops) {
         for (ItemStack drop : drops) {
             Block.popResource(level, pos, drop);
         }
-        return true;
     }
+
+    /** A block a pass failed to break, passed over while the same block stays at its position. */
+    private record FailedBlock(Position position, BlockState block) {}
 
     private void report(
             QuotaServer state,
