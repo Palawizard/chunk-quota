@@ -8,6 +8,9 @@
 #   - StaffBot (op level 2, so chunkquota.bypass) places a hopper over the limit: placed;
 #   - cows summoned by command over the limit are let through; PlainBot's cow egg is refused and
 #     given back, and so is a dispenser's, the second refusal folded into a later line.
+# In the same chunk: an armor stand placed by PlainBot and a boat from a dispenser are let through
+# over a limit of 0, a spawner spawns no cow and breeding gives no baby; a village generated for
+# the test keeps its villagers with a limit of 0.
 # Then, in the next chunk east, a scene built with the removals off, which a reload turns on:
 #   - 40 hoppers over a limit of 32: the 8 of the top row are broken, the hopper items and their
 #     iron ingots on the ground; 40 glass blocks over 32: 8 glass items;
@@ -130,6 +133,111 @@ function Invoke-SmokeDenials {
     if ($eggs -notmatch 'has the following block data: 1\b') { throw "The dispenser did not keep its refused egg: $eggs" }
     Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 3
     Write-Host '  cows summoned by command went over the limit, and cow eggs from a player and a dispenser were refused and given back'
+}
+
+$sourceRules = @'
+{
+  "alerts": {"cooldownSeconds": 0, "maxLinesPerMinute": 1000},
+  "actions": {"denyEntities": {"enabled": true}, "denyBlocks": {"enabled": true}},
+  "rules": [
+    {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 2},
+    {"name": "stands", "kind": "entities", "targets": ["minecraft:armor_stand"], "limit": 0},
+    {"name": "boats", "kind": "entities", "targets": ["minecraft:boat"], "limit": 0},
+    {"name": "villagers", "kind": "entities", "targets": ["minecraft:villager", "minecraft:zombie_villager"], "limit": 0}
+  ]
+}
+'@
+
+function Wait-SmokeRefusal {
+    # Waits for a refusal line of the rule in the chunk after $Offset.
+    param([string]$Rule, [string]$Chunk, [int]$Offset, [string]$What, [int]$Seconds = 20)
+    $line = "Refused \d+ $Rule in $([regex]::Escape($Chunk))"
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-ServerLogText $serverDir).Substring($Offset) -notmatch $line) {
+        if ((Get-Date) -gt $deadline) { throw "No refusal of $What in $Seconds s." }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+function Invoke-SmokeDenialSources {
+    # In the chunk of Invoke-SmokeDenials, its 3 cows over the limit of 2, with PlainBot at 4200 4008.
+    $x0 = 4192
+    $z0 = 4000
+    $chunk = 'minecraft:overworld, chunk 262 250'
+    Write-SmokeConfig $sourceRules
+    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 4 rules' | Out-Null
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 3
+
+    # Entities that are not mobs are never refused, even over a limit of 0.
+    $offset = Get-SmokeLogOffset
+    Invoke-SmokeRcon -Command 'item replace entity PlainBot weapon.mainhand with minecraft:armor_stand' -Pattern 'Replaced a slot' | Out-Null
+    Send-SmokeBotUse -Name 'PlainBot' -X 4201 -Y 199 -Z 4010
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'stands' -Count 1
+    $left = Invoke-SmokeRcon -Command 'clear PlainBot minecraft:armor_stand 0'
+    if ($left -notmatch 'No items were found') { throw "PlainBot still holds its armor stand: $left" }
+    Invoke-SmokeRcon -Command 'setblock 4194 198 4002 minecraft:stone' -Pattern 'Changed the block|Could not set' | Out-Null
+    Invoke-SmokeRcon -Command 'setblock 4194 199 4002 minecraft:water' -Pattern 'Changed the block' | Out-Null
+    Invoke-SmokeRcon -Command 'setblock 4193 200 4002 minecraft:dispenser[facing=east]{Items:[{Slot:0b,id:"minecraft:oak_boat",count:1}]}' -Pattern 'Changed the block' | Out-Null
+    Invoke-SmokeRcon -Command 'setblock 4193 201 4002 minecraft:redstone_block' -Pattern 'Changed the block' | Out-Null
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'boats' -Count 1
+    Wait-SmokeLog -Offset $offset -Pattern "\[Chunk Quota\] #\d+ stands 1/0 at minecraft:overworld 4201 200 4010, chunk 262 250" | Out-Null
+    Wait-SmokeLog -Offset $offset -Pattern "\[Chunk Quota\] #\d+ boats 1/0 at minecraft:overworld \d+ \d+ \d+, chunk 262 250" | Out-Null
+    if ((Get-ServerLogText $serverDir).Substring($offset) -match 'Refused \d+ (stands|boats)') { throw "A non-mob entity was refused: $($matches[0])" }
+    Write-Host '  an armor stand placed by a player and a boat from a dispenser were let through over a limit of 0'
+
+    # A spawner next to PlainBot: each cow it spawns is refused.
+    $offset = Get-SmokeLogOffset
+    $spawnData = '{entity:{id:"minecraft:cow"},custom_spawn_rules:{block_light_limit:[0,15],sky_light_limit:[0,15]}}'
+    Invoke-SmokeRcon -Command "setblock 4202 200 4012 minecraft:spawner{SpawnData:$spawnData,Delay:5,MinSpawnDelay:10,MaxSpawnDelay:20,SpawnCount:4,SpawnRange:2,MaxNearbyEntities:20,RequiredPlayerRange:32}" -Pattern 'Changed the block' | Out-Null
+    try {
+        Wait-SmokeRefusal -Rule 'cows' -Chunk $chunk -Offset $offset -What 'the cows of a spawner'
+    } finally {
+        Invoke-SmokeRcon -Command 'setblock 4202 200 4012 minecraft:air' -Pattern 'Changed the block' | Out-Null
+    }
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 3
+    Write-Host '  a spawner at the limit spawned no cow'
+
+    # Two cows in love in a glass pen: their baby is refused.
+    Invoke-SmokeRcon -Command 'fill 4193 199 4011 4197 202 4014 minecraft:glass hollow' -Pattern 'Successfully filled' | Out-Null
+    $offset = Get-SmokeLogOffset
+    Invoke-SmokeRcon -Command 'summon minecraft:cow 4194.5 200 4012.5 {InLove:600,Tags:["cq_breed"]}' -Pattern 'Summoned' | Out-Null
+    Invoke-SmokeRcon -Command 'summon minecraft:cow 4196.5 200 4013.5 {InLove:600,Tags:["cq_breed"]}' -Pattern 'Summoned' | Out-Null
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 5
+    Wait-SmokeRefusal -Rule 'cows' -Chunk $chunk -Offset $offset -What 'a baby cow' -Seconds 30
+    $inWorld = Invoke-SmokeRcon -Command "execute if entity @e[type=minecraft:cow,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" -Pattern '^Test (passed|failed)'
+    if ($inWorld -notmatch 'count: 5\b') { throw "Breeding at the limit gave a baby cow: $inWorld" }
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 5
+    Invoke-SmokeRcon -Command 'kill @e[tag=cq_breed]' -Pattern 'Killed' | Out-Null
+    Invoke-SmokeRcon -Command "kill @e[type=!minecraft:player,type=!minecraft:cow,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" | Out-Null
+    Write-Host '  breeding at the limit gave no baby'
+}
+
+function Invoke-SmokeVillage {
+    # A village the world has not generated yet: world generation adds its villagers as new mobs,
+    # and none of them is refused with a limit of 0.
+    Write-SmokeConfig $sourceRules
+    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 4 rules' | Out-Null
+    $found = Invoke-SmokeRcon -Command 'locate structure #minecraft:village' -Pattern 'nearest|Could not find'
+    $at = [regex]::Match($found, 'at \[(-?\d+), ~, (-?\d+)\]')
+    if (-not $at.Success) { throw "No village found: $found" }
+    $vx = [int]$at.Groups[1].Value
+    $vz = [int]$at.Groups[2].Value
+    $area = "$($vx - 40) $($vz - 40) $($vx + 40) $($vz + 40)"
+    $offset = Get-SmokeLogOffset
+    Invoke-SmokeRcon -Command "forceload add $area" -Pattern '^Marked \d+ chunks' | Out-Null
+    try {
+        $selector = "@e[type=minecraft:villager,x=$($vx - 40),y=-64,z=$($vz - 40),dx=80,dy=400,dz=80]"
+        $deadline = (Get-Date).AddSeconds(90)
+        while ((Invoke-SmokeRcon -Command "execute if entity $selector" -Pattern '^Test (passed|failed)') -notmatch '^Test passed') {
+            if ((Get-Date) -gt $deadline) { throw "The village at $vx $vz has no villager 90 s after forceload add." }
+            Start-Sleep -Seconds 1
+        }
+        Wait-SmokeLog -Offset $offset -Pattern '\[Chunk Quota\] #\d+ villagers \d+/0 at minecraft:overworld' -Seconds 30 | Out-Null
+        if ((Get-ServerLogText $serverDir).Substring($offset) -match 'Refused \d+ villagers') { throw "World generation had villagers refused: $($matches[0])" }
+    } finally {
+        Invoke-SmokeRcon -Command "forceload remove $area" | Out-Null
+    }
+    Write-Host "  the village generated at $vx $vz kept its villagers with a limit of 0, counted and alerted"
 }
 
 function Get-SmokeRemovalRules {

@@ -345,6 +345,8 @@ function Invoke-SmokeQuota {
         $starter = Invoke-SmokeStarterRules
         Invoke-SmokeReloadedRules -Starter $starter
         Invoke-SmokeDenials
+        Invoke-SmokeDenialSources
+        Invoke-SmokeVillage
         Invoke-SmokeRemovals
         Invoke-SmokeLoadRemoval
         Invoke-SmokeMarkers
