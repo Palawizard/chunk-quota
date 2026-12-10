@@ -11,6 +11,7 @@ import fr.palawi.chunkquota.core.count.DimensionCounts;
 import fr.palawi.chunkquota.core.incident.Incident;
 import fr.palawi.chunkquota.core.incident.Position;
 import fr.palawi.chunkquota.core.rules.RuleKind;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
@@ -34,7 +35,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Removes the excess of the open incidents (REM-01 to REM-04): a pass every
  * {@code actions.removeEntities.seconds} over every incident, oldest first, and an entity pass on
- * the tick after a chunk's entities load from disk. Runs from the server tick, so never during a
+ * the first tick where a chunk whose entities loaded from disk is loaded with them. Runs from the server tick, so never during a
  * chunk load or save, and only in loaded chunks. Server thread only.
  */
 public final class Removals {
@@ -64,7 +65,7 @@ public final class Removals {
         }
     }
 
-    /** An entity was loaded from disk: its chunk gets an entity pass on the next tick. */
+    /** An entity was loaded from disk: its chunk gets an entity pass once it is loaded. */
     public static void entityLoaded(Entity entity) {
         QuotaServer state = QuotaServer.onServerThread();
         if (state != null && entity.level() instanceof ServerLevel level) {
@@ -80,15 +81,19 @@ public final class Removals {
 
     void tick(QuotaServer state) {
         long now = state.now();
-        if (!entitiesLoaded.isEmpty()) {
+        if (waitingChunks()) {
             budget.startPass();
             for (Incident incident : oldestFirst(state)) {
-                LongSet chunks = entitiesLoaded.get(state.level(incident.dimension()));
-                if (chunks != null && chunks.contains(incident.chunk()) && kind(state, incident) == RuleKind.ENTITIES) {
+                ServerLevel level = state.level(incident.dimension());
+                LongSet chunks = level == null ? null : entitiesLoaded.get(level);
+                if (chunks != null
+                        && chunks.contains(incident.chunk())
+                        && ready(state, level, incident.chunk())
+                        && kind(state, incident) == RuleKind.ENTITIES) {
                     removeEntities(state, incident);
                 }
             }
-            entitiesLoaded.clear();
+            forgetDone(state);
         }
         if ((entities || blocks) && now - lastPass >= passTicks) {
             lastPass = now;
@@ -99,6 +104,36 @@ public final class Removals {
                     removeEntities(state, incident);
                 } else if (kind == RuleKind.BLOCKS && blocks) {
                     removeBlocks(state, incident);
+                }
+            }
+        }
+    }
+
+    private boolean waitingChunks() {
+        for (LongSet chunks : entitiesLoaded.values()) {
+            if (!chunks.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A chunk's entities may load before the chunk itself: it waits until both are loaded, and is
+     * dropped once done or once its entities unload.
+     */
+    private static boolean ready(QuotaServer state, ServerLevel level, long chunk) {
+        return state.dimension(level).loaded(chunk) && level.areEntitiesLoaded(chunk);
+    }
+
+    private void forgetDone(QuotaServer state) {
+        for (var entry : entitiesLoaded.reference2ObjectEntrySet()) {
+            ServerLevel level = entry.getKey();
+            LongIterator chunks = entry.getValue().iterator();
+            while (chunks.hasNext()) {
+                long chunk = chunks.nextLong();
+                if (ready(state, level, chunk) || !level.areEntitiesLoaded(chunk)) {
+                    chunks.remove();
                 }
             }
         }
