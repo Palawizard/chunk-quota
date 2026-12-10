@@ -164,8 +164,17 @@ function Invoke-SmokeDenialSources {
     $x0 = 4192
     $z0 = 4000
     $chunk = 'minecraft:overworld, chunk 262 250'
+    # The new config has no hoppers rule: the reload closes the incident of the hopper placed with
+    # the bypass, and says how many it closed, each with its log line.
     Write-SmokeConfig $sourceRules
-    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 4 rules' | Out-Null
+    $offset = Get-SmokeLogOffset
+    $answer = Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 4 rules, \d+ incidents? closed by the new config'
+    $closed = [int][regex]::Match($answer, 'rules, (\d+) incident').Groups[1].Value
+    $log = (Get-ServerLogText $serverDir).Substring($offset)
+    if ($log -notmatch '\[Chunk Quota\] #\d+ hoppers closed at 3/2 in minecraft:overworld chunk 262 250') { throw 'The reload did not log the close of the hopper incident.' }
+    $logged = [regex]::Matches($log, '\[Chunk Quota\] #\d+ \S+ closed at ').Count
+    if ($logged -ne $closed) { throw "The reload answered $closed incidents closed and logged $logged." }
+    Write-Host "  a reload without the hoppers rule closed $closed incidents, the hopper one among them, each logged"
     Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 3
 
     # Entities that are not mobs are never refused, even over a limit of 0.
