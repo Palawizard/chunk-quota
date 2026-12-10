@@ -1,9 +1,8 @@
 package fr.palawi.chunkquota.core.count;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class EntityAddTrackerTest {
@@ -62,14 +61,16 @@ class EntityAddTrackerTest {
 
     @Test
     void clearsTheMarkOfACallThatEndedWithAnException() {
-        assertFalse(tracker.clearLeftMarks());
+        assertEquals(List.of(), tracker.clearLeftMarks());
         tracker.enterTeleport();
         tracker.enterWorldGeneration();
         tracker.enterCommand();
         tracker.enterSpared();
-        assertTrue(tracker.clearLeftMarks());
+        assertEquals(List.of("world generation", "teleport", "command", "spared add"), tracker.clearLeftMarks());
         assertEquals(EntityAddSource.NEW, tracker.sourceOf(false));
-        assertFalse(tracker.clearLeftMarks());
+        assertEquals(List.of(), tracker.clearLeftMarks());
+        tracker.enterSpared();
+        assertEquals(List.of("spared add"), tracker.clearLeftMarks());
     }
 
     @Test

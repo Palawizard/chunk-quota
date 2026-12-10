@@ -1,5 +1,8 @@
 package fr.palawi.chunkquota.core.count;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Tells why an entity is added. The game only passes "loaded from disk"; world generation,
  * teleports and commands (a player, the console, a command block or a datapack function) are
@@ -63,9 +66,26 @@ public final class EntityAddTracker {
         return sparedDepth > 0 ? EntityAddSource.SPARED : EntityAddSource.NEW;
     }
 
-    /** Clears the marks left by calls that ended with an exception; true when there were some. */
-    public boolean clearLeftMarks() {
-        boolean left = worldGenerationDepth > 0 || teleportDepth > 0 || commandDepth > 0 || sparedDepth > 0;
+    /**
+     * Clears the marks left by calls that ended with an exception.
+     *
+     * @return the kinds of call that left one ({@code world generation}, {@code teleport}, {@code
+     *     command}, {@code spared add}), empty when none did
+     */
+    public List<String> clearLeftMarks() {
+        List<String> left = new ArrayList<>();
+        if (worldGenerationDepth > 0) {
+            left.add("world generation");
+        }
+        if (teleportDepth > 0) {
+            left.add("teleport");
+        }
+        if (commandDepth > 0) {
+            left.add("command");
+        }
+        if (sparedDepth > 0) {
+            left.add("spared add");
+        }
         worldGenerationDepth = 0;
         teleportDepth = 0;
         commandDepth = 0;

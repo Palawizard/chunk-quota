@@ -2,6 +2,7 @@ package fr.palawi.chunkquota.mixin;
 
 import fr.palawi.chunkquota.core.ModInfo;
 import fr.palawi.chunkquota.mc.EntityAdds;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -35,11 +36,13 @@ abstract class ServerLevelMixin {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void chunkquota$clearLeftMarks(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
-        if (EntityAdds.TRACKER.clearLeftMarks()) {
+        List<String> left = EntityAdds.TRACKER.clearLeftMarks();
+        if (!left.isEmpty()) {
             chunkquota$LOGGER.warn(
-                    "[{}] a teleport, a world generation or a command ended with an exception; the"
-                            + " entities added since were taken as coming from it until this tick",
-                    ModInfo.MOD_ID);
+                    "[{}] a call that marks entity adds ended with an exception ({}); the entities added"
+                            + " since were taken as coming from it until this tick",
+                    ModInfo.MOD_ID,
+                    String.join(", ", left));
         }
     }
 }
