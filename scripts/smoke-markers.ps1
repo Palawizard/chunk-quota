@@ -94,7 +94,10 @@ function Invoke-SmokeMarkers {
     $expected = @(4, 3, 2) | ForEach-Object { "$($x + 2 + $_).5 $(200 + $_).0 $($z + 4).5" }
     $got = @($first | Select-Object -First 3 | ForEach-Object { $_.At })
     if (($got -join ', ') -ne ($expected -join ', ')) { throw "The hopper boxes are at $($got -join ', '), expected the top three at $($expected -join ', ')." }
+    $shown = Get-Date
     Wait-SmokeMarkersRemoved -Markers $first -Offset $botOffset
+    $kept = ((Get-Date) - $shown).TotalSeconds
+    if ($kept -lt 2) { throw "The hopper markers went after $([math]::Round($kept, 1)) s, expected their lifetime of 3 s." }
     $plainText = (Get-JoinBotLog $serverDir 'PlainBot').Substring($plainOffset)
     foreach ($marker in $first) {
         if ($plainText -match "entity add $($marker.Id) ") { throw "PlainBot got marker $($marker.Id), sent to StaffBot only." }
