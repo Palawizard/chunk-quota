@@ -495,7 +495,18 @@ function Invoke-SmokeMarkers {
     Wait-JoinBotLog -Name 'StaffBot' -Pattern ([regex]::Escape('chat: [Chunk Quota] No markers to remove'))
 
     if ((Get-ServerLogText $serverDir).Substring($offset) -match 'Display entity') { throw "The server log has a display error: $($matches[0])" }
+
+    # Brigadier checks a node's requirement on the source that typed the command: StaffBot may send
+    # PlainBot, who has no command node, to the incident; PlainBot is the one teleported.
+    Send-SmokeBotRun -Name 'StaffBot' -Command "execute as PlainBot run chunkquota tp $hoppers"
+    Wait-JoinBotLog -Name 'PlainBot' -Pattern ('at 44\d\d\.5 \d+\.0 384\d\.5')
+    $position = Invoke-SmokeRcon -Command 'data get entity PlainBot Pos' -Pattern 'entity data'
+    $coordinates = [regex]::Match($position, '\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]')
+    $px = [int][Math]::Floor([double]::Parse($coordinates.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture))
+    $pz = [int][Math]::Floor([double]::Parse($coordinates.Groups[3].Value, [Globalization.CultureInfo]::InvariantCulture))
+    if ($px -lt $x -or $px -gt $x + 15 -or $pz -lt $z -or $pz -gt $z + 15) { throw "PlainBot was not sent to incident #$hoppers in chunk 275 240: $position" }
     Invoke-SmokeRcon -Command "kill @e[type=minecraft:cow,x=$x,y=190,z=$z,dx=16,dy=30,dz=16]" -Pattern 'Killed' | Out-Null
     Invoke-SmokeRcon -Command "forceload remove $x $z" -Pattern '^Unmarked chunk' | Out-Null
     Write-Host '  show sent StaffBot alone boxes around the top hoppers and at the cows with a label, removed after their lifetime, by a new show and by show off'
+    Write-Host '  StaffBot sent PlainBot to an incident with execute as, the command node checked on StaffBot'
 }
