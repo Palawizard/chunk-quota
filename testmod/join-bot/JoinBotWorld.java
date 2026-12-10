@@ -82,12 +82,33 @@ final class JoinBotWorld {
         return "slot container " + container + " slot " + slot + " item " + item + " count " + count;
     }
 
-    /** The slots are left unread: an item's data components have no length prefix to skip them. */
+    /**
+     * The non-empty slots as {@code slot:item*count}, read up to the first item with added data
+     * components, which have no length prefix to skip them; the items the smoke test gives have none.
+     */
     static String containerSetContent(DataInputStream packet) throws IOException {
         int container = packet.readUnsignedByte();
         int state = JoinBot.readVarInt(packet);
         int slots = JoinBot.readVarInt(packet);
-        return "content container " + container + " state " + state + " slots " + slots;
+        StringBuilder items = new StringBuilder();
+        for (int slot = 0; slot < slots; slot++) {
+            int count = JoinBot.readVarInt(packet);
+            if (count <= 0) {
+                continue;
+            }
+            int item = JoinBot.readVarInt(packet);
+            int added = JoinBot.readVarInt(packet);
+            int removed = JoinBot.readVarInt(packet);
+            if (added > 0) {
+                items.append(" unread from ").append(slot);
+                break;
+            }
+            for (int i = 0; i < removed; i++) {
+                JoinBot.readVarInt(packet);
+            }
+            items.append(' ').append(slot).append(':').append(item).append('*').append(count);
+        }
+        return "content container " + container + " state " + state + " slots " + slots + " items" + items;
     }
 
     private static String block(int x, int y, int z, int state) {
