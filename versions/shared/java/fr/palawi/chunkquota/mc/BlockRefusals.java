@@ -18,9 +18,10 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 /**
  * Refuses a block a player places (DENY-02) when it would put its chunk over a block rule's limit.
- * Anything else that places blocks is let through, and so are players with {@code
- * chunkquota.bypass}. The player keeps the item, the client is told again what its slots and the
- * blocks around the placement hold, and gets an action bar message. Server thread only.
+ * Anything else that places blocks is let through, machines placing through a fake player
+ * included, and so are players with {@code chunkquota.bypass}. The player keeps the item, the
+ * client is told again what its slots and the blocks around the placement hold, and gets an action
+ * bar message. Server thread only.
  */
 public final class BlockRefusals {
     private BlockRefusals() {}
@@ -31,6 +32,7 @@ public final class BlockRefusals {
         if (quota == null
                 || !quota.config().denyBlocks()
                 || !(context.getPlayer() instanceof ServerPlayer player)
+                || fake(player)
                 || !(context.getLevel() instanceof ServerLevel level)) {
             return false;
         }
@@ -41,19 +43,27 @@ public final class BlockRefusals {
         }
         BlockPos pos = context.getClickedPos();
         BlockPos otherPos = otherHalf(pos, state);
-        int[][] added;
-        int[][] replaced;
-        if (otherPos == null) {
-            added = new int[][] {rules};
-            replaced = new int[][] {dimension.blockRules(level.getBlockState(pos))};
-        } else {
-            added = new int[][] {rules, dimension.blockRules(otherHalfState(state))};
-            replaced = new int[][] {
-                dimension.blockRules(level.getBlockState(pos)), dimension.blockRules(level.getBlockState(otherPos))
-            };
-        }
         long chunk = ChunkScan.chunkOf(pos);
-        int rule = dimension.overWith(chunk, added, replaced);
+        int[] replacedHere = dimension.blockRules(level.getBlockState(pos));
+        int rule;
+        if (otherPos == null) {
+            rule = dimension.overWith(chunk, new int[][] {rules}, new int[][] {replacedHere});
+        } else {
+            int[] otherRules = dimension.blockRules(otherHalfState(state));
+            int[] replacedThere = dimension.blockRules(level.getBlockState(otherPos));
+            long otherChunk = ChunkScan.chunkOf(otherPos);
+            if (otherChunk == chunk) {
+                rule = dimension.overWith(
+                        chunk, new int[][] {rules, otherRules}, new int[][] {replacedHere, replacedThere});
+            } else {
+                // A bed across a chunk border: each half counts in its own chunk.
+                rule = dimension.overWith(chunk, new int[][] {rules}, new int[][] {replacedHere});
+                if (rule < 0) {
+                    chunk = otherChunk;
+                    rule = dimension.overWith(chunk, new int[][] {otherRules}, new int[][] {replacedThere});
+                }
+            }
+        }
         if (rule < 0 || ChunkQuotaMod.permissions().has(player, Permission.BYPASS)) {
             return false;
         }
@@ -68,6 +78,14 @@ public final class BlockRefusals {
                     true);
         }
         return true;
+    }
+
+    /**
+     * A player another mod made to place blocks for a machine: it is not in the server's player
+     * list, and machines are never refused.
+     */
+    private static boolean fake(ServerPlayer player) {
+        return player.server.getPlayerList().getPlayer(player.getUUID()) != player;
     }
 
     /** The other block a door, a tall plant or a bed places with this one; null for one block. */
