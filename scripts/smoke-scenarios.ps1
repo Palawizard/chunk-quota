@@ -11,12 +11,13 @@
 #     entity add from each source, entity chunk change, entity removal, block placement by a
 #     dispenser. The trace logs each hook once per boot, so a wait proves that the hook was
 #     reached during the boot, not that this step reached it.
-# Then the quota scenarios of smoke-quota.ps1 and the action scenarios of smoke-actions.ps1, and a
-# second boot with a broken config file.
+# Then the quota scenarios of smoke-quota.ps1, the action scenarios of smoke-actions.ps1 and the
+# marker scenarios of smoke-markers.ps1, and a second boot with a broken config file.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 . (Join-Path $PSScriptRoot 'smoke-quota.ps1')
 . (Join-Path $PSScriptRoot 'smoke-actions.ps1')
+. (Join-Path $PSScriptRoot 'smoke-markers.ps1')
 
 function Get-SmokeServerProperties {
     # Operators get level 2, the staff level: /chunkquota reload, at level 3, stays refused to them.
