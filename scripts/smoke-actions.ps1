@@ -38,20 +38,27 @@ $denyRules = @'
   "rules": [
     {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 2},
     {"name": "doors", "kind": "blocks", "targets": ["minecraft:oak_door"], "limit": 1},
-    {"name": "beds", "kind": "blocks", "targets": ["minecraft:red_bed"], "limit": 0},
+    {"name": "beds", "kind": "blocks", "targets": ["minecraft:red_bed"], "limit": 1},
     {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 2},
-    {"name": "frogs", "kind": "entities", "targets": ["minecraft:frog"], "limit": 0}
+    {"name": "frogs", "kind": "entities", "targets": ["minecraft:frog"], "limit": 0},
+    {"name": "piglins", "kind": "entities", "targets": ["minecraft:zombified_piglin"], "limit": 0},
+    {"name": "witches", "kind": "entities", "targets": ["minecraft:witch"], "limit": 0}
   ]
 }
 '@
 
 function Move-SmokeBot {
     # Teleports a client and waits until the server accepts its item uses again; the position as the
-    # client logs it, one decimal each.
-    param([string]$Name, [string]$Position)
-    Invoke-SmokeRcon -Command "tp $Name $Position" -Pattern 'Teleported' | Out-Null
-    $parts = $Position -split ' '
-    Wait-JoinBotLog -Name $Name -Pattern ("at {0} {1} {2}" -f ($parts | ForEach-Object { [regex]::Escape("$_") }))
+    # client logs it, one decimal each. The yaw sets the way it faces: 0 south, -90 east.
+    param([string]$Name, [string]$Position, [int]$Yaw = 0)
+    $botOffset = (Get-JoinBotLog $serverDir $Name).Length
+    Invoke-SmokeRcon -Command "tp $Name $Position $Yaw 0" -Pattern 'Teleported' | Out-Null
+    $at = "at {0} {1} {2}" -f (($Position -split ' ') | ForEach-Object { [regex]::Escape("$_") })
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-JoinBotLog $serverDir $Name).Substring($botOffset) -notmatch $at) {
+        if ((Get-Date) -gt $deadline) { throw "The join bot $Name was not teleported to $Position in 30 s." }
+        Start-Sleep -Milliseconds 250
+    }
     Wait-JoinBotSettled -Name $Name
 }
 
@@ -86,7 +93,7 @@ function Invoke-SmokeDenials {
     Invoke-SmokeRcon -Command "kill @e[type=!minecraft:player,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" | Out-Null
     Start-Sleep -Seconds 2
     Write-SmokeConfig $denyRules
-    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 5 rules' | Out-Null
+    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 7 rules' | Out-Null
 
     $offset = Get-SmokeLogOffset
     $plainOffset = (Get-JoinBotLog $serverDir 'PlainBot').Length
@@ -100,7 +107,8 @@ function Invoke-SmokeDenials {
     $plainLog = (Get-JoinBotLog $serverDir 'PlainBot').Substring($plainOffset)
     if ($plainLog -notmatch 'block 4200 200 4010 state 0\b') { throw 'PlainBot was not told the refused hopper is air.' }
     # Slot 36 is the first hotbar slot, the hand: the client used up its hopper, the server gives it back.
-    if ($plainLog -notmatch 'content container 0 state \d+ slots \d+ items( \S+)* 36:\d+\*1(\s|$)') { throw 'PlainBot was not sent its inventory again with the hopper in its hand after the refusal.' }
+    $hopperItem = Get-SmokeProtocolId -Kind item -Id 'minecraft:hopper'
+    if ($plainLog -notmatch "content container 0 state \d+ slots \d+ items( \S+)* 36:$hopperItem\*1(\s|$)") { throw 'PlainBot was not sent its inventory again with the hopper in its hand after the refusal.' }
     Assert-SmokeBlock -X 4200 -Y 200 -Z 4010 -Block 'minecraft:air'
     Assert-SmokeHolds -Name 'PlainBot' -Item 'minecraft:hopper' -Count 1
     Wait-SmokeCount -X $x0 -Z $z0 -Rule 'hoppers' -Count 2
@@ -119,20 +127,43 @@ function Invoke-SmokeDenials {
     Write-Host '  a door, two blocks for a limit of one, was refused on the server and the client'
 
     Invoke-SmokeRcon -Command 'item replace entity PlainBot weapon.mainhand with minecraft:red_bed' -Pattern 'Replaced a slot' | Out-Null
+    # PlainBot faces south: the head goes one block south of the foot, both in this chunk.
     Send-SmokeBotUse -Name 'PlainBot' -X 4204 -Y 199 -Z 4010
     Wait-SmokeLog -Offset $offset -Pattern "Refused 1 beds in $chunk" | Out-Null
-    Assert-SmokeBlock -X 4204 -Y 200 -Z 4010 -Block 'minecraft:air'
     Assert-SmokeHolds -Name 'PlainBot' -Item 'minecraft:red_bed' -Count 1
     $plainLog = (Get-JoinBotLog $serverDir 'PlainBot').Substring($plainOffset)
-    if ($plainLog -notmatch 'block 4204 200 4010 state 0\b') { throw 'PlainBot was not told the refused bed is air.' }
-    Invoke-SmokeRcon -Command 'clear PlainBot minecraft:red_bed' | Out-Null
-    Write-Host '  a bed over a limit of 0 was refused, kept by the player'
+    foreach ($z in 4010, 4011) {
+        Assert-SmokeBlock -X 4204 -Y 200 -Z $z -Block 'minecraft:air'
+        if ($plainLog -notmatch "block 4204 200 $z state 0\b") { throw "PlainBot was not told the refused bed is air at z $z." }
+    }
+    Write-Host '  a bed, two blocks for a limit of one, was refused with both halves, kept by the player'
+
+    # Facing east on the chunk's east edge: the head lands in the next chunk, one block in each.
+    Invoke-SmokeRcon -Command 'fill 4207 200 4010 4208 200 4010 minecraft:air' -Pattern 'Successfully filled|No blocks were filled' | Out-Null
+    Move-SmokeBot -Name 'PlainBot' -Position '4205.5 200.0 4010.5' -Yaw -90
+    Send-SmokeBotUse -Name 'PlainBot' -X 4207 -Y 199 -Z 4010
+    Wait-SmokeCount -X ($x0 + 16) -Z $z0 -Rule 'beds' -Count 1
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'beds' -Count 1
+    Assert-SmokeBlock -X 4207 -Y 200 -Z 4010 -Block 'minecraft:red_bed[part=foot]'
+    Assert-SmokeBlock -X 4208 -Y 200 -Z 4010 -Block 'minecraft:red_bed[part=head]'
+    Invoke-SmokeRcon -Command 'fill 4207 200 4010 4208 200 4010 minecraft:air' -Pattern 'Successfully filled' | Out-Null
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'beds' -Count 0
+    Move-SmokeBot -Name 'PlainBot' -Position '4200.5 200.0 4008.5'
+    Write-Host '  a bed across a chunk border, one block on each side for a limit of one, was placed'
 
     Invoke-SmokeRcon -Command 'item replace entity StaffBot weapon.mainhand with minecraft:hopper' -Pattern 'Replaced a slot' | Out-Null
     Send-SmokeBotUse -Name 'StaffBot' -X 4196 -Y 199 -Z 4006
     Wait-SmokeCount -X $x0 -Z $z0 -Rule 'hoppers' -Count 3
     Assert-SmokeBlock -X 4196 -Y 200 -Z 4006 -Block 'minecraft:hopper'
     Write-Host '  a player with chunkquota.bypass placed a hopper over the limit'
+
+    $fakeOffset = Get-SmokeLogOffset
+    $answer = Invoke-SmokeRcon -Command 'cqtest fakeplace 4198 199 4006' -Pattern '^fakeplace '
+    if ($answer -notmatch '^fakeplace (SUCCESS|CONSUME)') { throw "The fake player could not place its hopper: $answer" }
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'hoppers' -Count 4
+    Assert-SmokeBlock -X 4198 -Y 200 -Z 4006 -Block 'minecraft:hopper'
+    if ((Get-ServerLogText $serverDir).Substring($fakeOffset) -match 'Refused \d+ hoppers') { throw 'The hopper of a fake player was refused.' }
+    Write-Host '  a fake player, as a machine of another mod, placed a hopper over the limit'
 
     foreach ($dx in 0, 2, 4) {
         Invoke-SmokeRcon -Command "summon minecraft:cow $(4194 + $dx).5 200 4013.5 {NoAI:1b}" -Pattern 'Summoned' | Out-Null
@@ -163,13 +194,24 @@ function Invoke-SmokeDenials {
     Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 4
     Invoke-SmokeRcon -Command 'summon minecraft:tadpole 4196.5 200 4009.5 {Age:23999}' -Pattern 'Summoned' | Out-Null
     Wait-SmokeCount -X $x0 -Z $z0 -Rule 'frogs' -Count 1
-    if ((Get-ServerLogText $serverDir).Substring($offset) -match 'Refused \d+ (cows|frogs)') { throw "A conversion was refused: $($matches[0])" }
     Invoke-SmokeRcon -Command 'kill @e[type=minecraft:frog]' -Pattern 'Killed' | Out-Null
-    # The cow does not keep the NoAI of the mooshroom: the only cow here without it.
+    # The cow does not keep the NoAI of the mooshroom: the only cow here without it, which could walk
+    # under a bolt.
     Invoke-SmokeRcon -Command "kill @e[type=minecraft:cow,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16,nbt=!{NoAI:1b}]" -Pattern 'Killed' | Out-Null
     Invoke-SmokeRcon -Command 'fill 4198 200 4009 4198 201 4009 minecraft:air' -Pattern 'Successfully filled' | Out-Null
     Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 3
-    Write-Host '  a sheared mooshroom and a grown tadpole were let through over the limit'
+    # Each bolt hits the entities within 3 blocks: none but its mob stands there.
+    Invoke-SmokeRcon -Command 'summon minecraft:pig 4194.5 200 4009.5 {NoAI:1b}' -Pattern 'Summoned' | Out-Null
+    Invoke-SmokeRcon -Command 'summon minecraft:lightning_bolt 4194.5 200 4009.5' -Pattern 'Summoned' | Out-Null
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'piglins' -Count 1
+    Invoke-SmokeRcon -Command 'summon minecraft:villager 4206.5 200 4002.5 {NoAI:1b}' -Pattern 'Summoned' | Out-Null
+    Invoke-SmokeRcon -Command 'summon minecraft:lightning_bolt 4206.5 200 4002.5' -Pattern 'Summoned' | Out-Null
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'witches' -Count 1
+    if ((Get-ServerLogText $serverDir).Substring($offset) -match 'Refused \d+ (cows|frogs|piglins|witches)') { throw "A conversion was refused: $($matches[0])" }
+    Invoke-SmokeRcon -Command "kill @e[type=minecraft:zombified_piglin,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" -Pattern 'Killed' | Out-Null
+    Invoke-SmokeRcon -Command "kill @e[type=minecraft:witch,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" -Pattern 'Killed' | Out-Null
+    Invoke-SmokeRcon -Command "fill $x0 200 $z0 $($x0 + 15) 201 $($z0 + 15) minecraft:air replace minecraft:fire" -Pattern 'Successfully filled|No blocks were filled' | Out-Null
+    Write-Host '  a sheared mooshroom, a grown tadpole and a pig and a villager struck by lightning were let through over their limits'
 }
 
 $sourceRules = @'
@@ -208,7 +250,7 @@ function Invoke-SmokeDenialSources {
     $answer = Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 4 rules, \d+ incidents? closed by the new config'
     $closed = [int][regex]::Match($answer, 'rules, (\d+) incident').Groups[1].Value
     $log = (Get-ServerLogText $serverDir).Substring($offset)
-    if ($log -notmatch '\[Chunk Quota\] #\d+ hoppers closed at 3/2 in minecraft:overworld chunk 262 250') { throw 'The reload did not log the close of the hopper incident.' }
+    if ($log -notmatch '\[Chunk Quota\] #\d+ hoppers closed at 4/2 in minecraft:overworld chunk 262 250') { throw 'The reload did not log the close of the hopper incident.' }
     $logged = [regex]::Matches($log, '\[Chunk Quota\] #\d+ \S+ closed at ').Count
     if ($logged -ne $closed) { throw "The reload answered $closed incidents closed and logged $logged." }
     Write-Host "  a reload without the hoppers rule closed $closed incidents, the hopper one among them, each logged"

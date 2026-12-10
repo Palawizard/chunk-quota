@@ -12,17 +12,28 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +47,9 @@ import org.slf4j.LoggerFactory;
  *   <li>{@code actionbar <player> <text>} sends the text to that player's action bar as a mod does,
  *       through the overlay flag of a system message;
  *   <li>{@code items <from> <to>} answers the total count of each item lying on the ground in the
- *       box, by item id.
+ *       box, by item id;
+ *   <li>{@code fakeplace <pos>} has a fake player place a hopper on top of the block at that
+ *       position, as a machine of another mod does, and answers the result.
  * </ul>
  */
 @Mod("cqtest")
@@ -65,7 +78,21 @@ public final class CqTestNeoForge {
                 .then(Commands.literal("items")
                         .then(Commands.argument("from", BlockPosArgument.blockPos())
                                 .then(Commands.argument("to", BlockPosArgument.blockPos())
-                                        .executes(CqTestNeoForge::items)))));
+                                        .executes(CqTestNeoForge::items))))
+                .then(Commands.literal("fakeplace")
+                        .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                .executes(CqTestNeoForge::fakePlace))));
+    }
+
+    private static int fakePlace(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerLevel level = context.getSource().getLevel();
+        BlockPos pos = BlockPosArgument.getLoadedBlockPos(context, "pos");
+        FakePlayer player = FakePlayerFactory.getMinecraft(level);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.HOPPER));
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        InteractionResult result =
+                player.getMainHandItem().useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
+        return answer(context, "fakeplace " + result);
     }
 
     private static <T> LiteralArgumentBuilder<CommandSourceStack> idOf(String kind, Registry<T> registry) {
