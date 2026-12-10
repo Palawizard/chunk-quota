@@ -11,7 +11,9 @@
 #   - 4 water sources over a limit of 2, in the End, which the level cannot break: each is tried
 #     once;
 #   - with the next recount an hour away, the 3 cows now first in the order are named and 3 more
-#     summoned: the pass takes the named ones out of the count and removes no other cow.
+#     summoned: the pass takes the named ones out of the count and removes no other cow;
+#   - a zombie and a hopper holding an item that throws as it drops: the zombie stays and is tried
+#     once, the hopper is broken with its own item.
 # Last, 5 cows in a chunk no player loads: they leave the count when it unloads and come back when
 # it loads; over a limit of 2 while it is unloaded, with a pass every hour, loading the chunk again
 # removes 3 of them at once.
@@ -175,6 +177,35 @@ function Invoke-SmokeRemovals {
     }
     Invoke-SmokeRcon -Command "$end run forceload remove 1000 1000" -Pattern '^Unmarked chunk' | Out-Null
     Write-Host '  cows named since the last recount left the count at the pass, which removed no other cow in their place; the water sources it could not break were tried once'
+
+    # Items named cq-throw throw as they drop (the test mod). A zombie holding one throws before it
+    # leaves: it stays, tried once. A hopper holding one throws once it is air: it counts as broken,
+    # still drops its own item, and the log says part of what it held may be lost.
+    $offset = Get-SmokeLogOffset
+    $thrown = '{id:"minecraft:stick",count:1,components:{"minecraft:custom_name":"\"cq-throw\""}}'
+    Invoke-SmokeRcon -Command "kill @e[type=minecraft:item,x=$($x0 + 12),y=199,z=$($z0 + 12),dx=2,dy=4,dz=2]" | Out-Null
+    Invoke-SmokeRcon -Command "summon minecraft:zombie $($x0 + 3).5 200 $($z0 + 3).5 {NoAI:1b,HandItems:[$thrown,{}],HandDropChances:[2.0f,0.0f],ArmorItems:[{},{},{},{id:`"minecraft:leather_helmet`",count:1}],ArmorDropChances:[0.0f,0.0f,0.0f,0.0f]}" -Pattern 'Summoned' | Out-Null
+    Invoke-SmokeRcon -Command "setblock $($x0 + 13) 201 $($z0 + 13) minecraft:hopper{Items:[$($thrown -replace '\{id', '{Slot:0b,id')]}" -Pattern 'Changed the block' | Out-Null
+    $zombieLine = "could not remove minecraft:zombie at minecraft:overworld $($x0 + 3) 200 $($z0 + 3)"
+    Wait-SmokeLog -Offset $offset -Pattern ([regex]::Escape($zombieLine)) | Out-Null
+    Wait-SmokeLog -Offset $offset -Pattern ([regex]::Escape("broke minecraft:hopper at minecraft:overworld $($x0 + 13) 201 $($z0 + 13), over the limit of 32, but an error was thrown, so part of what it held may be lost")) | Out-Null
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'hoppers' -Count 32
+    $brokenHoppers = [regex]::Matches((Get-ServerLogText $serverDir).Substring($offset), 'broke minecraft:hopper at minecraft:overworld 42[23]\d ').Count
+    if ($brokenHoppers -ne 1) { throw "The pass broke $brokenHoppers hoppers for one over the limit." }
+    Assert-SmokeBlock -X ($x0 + 13) -Y 201 -Z ($z0 + 13) -Block 'minecraft:air'
+    $deadline = (Get-Date).AddSeconds(15)
+    while (($items = Get-SmokeGroundItems -From "$($x0 + 12) 199 $($z0 + 12)" -To "$($x0 + 14) 203 $($z0 + 14)") -ne 'items minecraft:hopper=1') {
+        if ((Get-Date) -gt $deadline) { throw "The hopper that threw dropped '$items', expected its own item." }
+        Start-Sleep -Milliseconds 500
+    }
+    # Two more passes, 2 s apart, pass over the zombie.
+    Start-Sleep -Seconds 5
+    $tries = [regex]::Matches((Get-ServerLogText $serverDir).Substring($offset), [regex]::Escape($zombieLine)).Count
+    if ($tries -ne 1) { throw "The passes tried the zombie that throws $tries times, expected 1." }
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'zombies' -Count 1
+    Invoke-SmokeRcon -Command "item replace entity @e[type=minecraft:zombie,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16] weapon.mainhand with minecraft:air" -Pattern 'Replaced a slot' | Out-Null
+    Invoke-SmokeRcon -Command "kill @e[type=minecraft:zombie,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" -Pattern 'Killed' | Out-Null
+    Write-Host '  a zombie whose drop threw stayed and was tried once; a hopper whose contents threw was broken with its own item, the log saying part of its contents may be lost'
 }
 
 function Invoke-SmokeLoadRemoval {

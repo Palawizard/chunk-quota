@@ -214,8 +214,10 @@ function Invoke-SmokeScenarios {
     param([string]$JavaExe, [string[]]$LaunchArgs)
 
     $traceArgs = @("-D$($modProps['mod_id']).hookTrace=true") + $LaunchArgs
+    # The removal scenarios log the water sources the level cannot break, and the zombie and the
+    # hopper whose drops throw.
     Invoke-Server -JavaExe $JavaExe -LaunchArgs $traceArgs -Boot 'boot 1: command, join, hooks and quotas' `
-        -ExpectedModError 'could not break minecraft:water at minecraft:the_end ' -WhileRunning {
+        -ExpectedModError '/WARN\].*could not break minecraft:water at minecraft:the_end |/ERROR\].* zombies: could not remove minecraft:zombie at minecraft:overworld 4227 200 4003$|/ERROR\].* hoppers: broke minecraft:hopper at minecraft:overworld 4237 201 4013, .*but an error was thrown' -WhileRunning {
         $expected = [regex]::Escape("$($modProps['mod_name']) $($modProps['mod_version'])")
         Invoke-SmokeRcon -Command $modProps['mod_id'] -Pattern "^$expected$" | Out-Null
         Invoke-SmokeJoin -JavaExe $JavaExe

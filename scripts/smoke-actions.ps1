@@ -16,7 +16,8 @@
 # A reload to rules without the hoppers rule closes the hopper incidents, each logged, and answers
 # their number. In the same chunk: an armor stand placed by PlainBot and a boat from a dispenser are
 # let through over a limit of 0, a spawner spawns no cow (the pig riding each cow it makes is added
-# on its own) and breeding gives no baby; a village generated for the test keeps its villagers with
+# on its own), a trial spawner spawns its breeze over a limit of 0, a wandering trader comes with
+# its llamas leashed over limits of 0, and breeding gives no baby; a village generated for the test keeps its villagers with
 # a limit of 0. The removal scenarios are in smoke-removals.ps1.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
@@ -213,7 +214,10 @@ $sourceRules = @'
     {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": 2},
     {"name": "stands", "kind": "entities", "targets": ["minecraft:armor_stand"], "limit": 0},
     {"name": "boats", "kind": "entities", "targets": ["minecraft:boat"], "limit": 0},
-    {"name": "villagers", "kind": "entities", "targets": ["minecraft:villager", "minecraft:zombie_villager"], "limit": 0}
+    {"name": "villagers", "kind": "entities", "targets": ["minecraft:villager", "minecraft:zombie_villager"], "limit": 0},
+    {"name": "breezes", "kind": "entities", "targets": ["minecraft:breeze"], "limit": 0},
+    {"name": "traders", "kind": "entities", "targets": ["minecraft:wandering_trader"], "limit": 0},
+    {"name": "llamas", "kind": "entities", "targets": ["minecraft:trader_llama"], "limit": 0}
   ]
 }
 '@
@@ -238,7 +242,7 @@ function Invoke-SmokeDenialSources {
     # the bypass, and says how many it closed, each with its log line.
     Write-SmokeConfig $sourceRules
     $offset = Get-SmokeLogOffset
-    $answer = Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 4 rules, \d+ incidents? closed by the new config'
+    $answer = Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 7 rules, \d+ incidents? closed by the new config'
     $closed = [int][regex]::Match($answer, 'rules, (\d+) incident').Groups[1].Value
     $log = (Get-ServerLogText $serverDir).Substring($offset)
     if ($log -notmatch '\[Chunk Quota\] #\d+ hoppers closed at 4/2 in minecraft:overworld chunk 262 250') { throw 'The reload did not log the close of the hopper incident.' }
@@ -282,6 +286,34 @@ function Invoke-SmokeDenialSources {
     Invoke-SmokeRcon -Command "kill @e[type=minecraft:pig,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" -Pattern 'Killed' | Out-Null
     Write-Host '  a spawner at the limit spawned no cow, and the pigs riding them were added on their own'
 
+    # A trial spawner refused its mob would count it as beaten and give its reward: the breeze it
+    # spawns over the limit of 0 is let through. Breezes never spawn on their own.
+    $offset = Get-SmokeLogOffset
+    Invoke-SmokeRcon -Command 'fill 4203 200 4003 4207 202 4005 minecraft:air' -Pattern 'Successfully filled|No blocks were filled' | Out-Null
+    $breeze = '{id:"minecraft:breeze",Pos:[4206.5d,200.0d,4004.5d],NoAI:1b}'
+    Invoke-SmokeRcon -Command "setblock 4204 200 4004 minecraft:trial_spawner{spawn_data:{entity:$breeze},normal_config:{total_mobs:1.0f,simultaneous_mobs:1.0f}}" -Pattern 'Changed the block' | Out-Null
+    try {
+        Wait-SmokeCount -X $x0 -Z $z0 -Rule 'breezes' -Count 1 -Seconds 20
+    } finally {
+        Invoke-SmokeRcon -Command 'setblock 4204 200 4004 minecraft:air' -Pattern 'Changed the block' | Out-Null
+    }
+    if ((Get-ServerLogText $serverDir).Substring($offset) -match 'Refused \d+ breezes') { throw 'The mob of a trial spawner was refused.' }
+    Invoke-SmokeRcon -Command "kill @e[type=minecraft:breeze,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" -Pattern 'Killed' | Out-Null
+    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'breezes' -Count 0
+    Write-Host '  a trial spawner spawned its breeze over a limit of 0'
+
+    # The game's wandering trader spawner, near one of the clients: llamas leashed to a refused
+    # trader would drop their leads. Trader and llamas are let through over limits of 0.
+    $offset = Get-SmokeLogOffset
+    $answer = Invoke-SmokeRcon -Command 'cqtest trader' -Pattern '^trader '
+    if ($answer -notmatch '^trader at -?\d+ -?\d+ -?\d+ llamas (\d+) led (\d+) leads (\d+)') { throw "The wandering trader is not in the level: $answer" }
+    $llamas = [int]$matches[1]
+    if ([int]$matches[2] -ne $llamas -or [int]$matches[3] -ne 0) { throw "The llamas of the wandering trader lost their leads: $answer" }
+    if ((Get-ServerLogText $serverDir).Substring($offset) -match 'Refused \d+ (traders|llamas)') { throw "The wandering trader or its llamas were refused: $($matches[0])" }
+    Invoke-SmokeRcon -Command 'kill @e[type=minecraft:trader_llama]' | Out-Null
+    Invoke-SmokeRcon -Command 'kill @e[type=minecraft:wandering_trader]' -Pattern 'Killed' | Out-Null
+    Write-Host "  a wandering trader and its $llamas llamas, each leashed to it, were let through over limits of 0"
+
     # Two cows in love in a glass pen: their baby is refused.
     Invoke-SmokeRcon -Command 'fill 4193 199 4011 4197 202 4014 minecraft:glass hollow' -Pattern 'Successfully filled' | Out-Null
     $offset = Get-SmokeLogOffset
@@ -301,7 +333,7 @@ function Invoke-SmokeVillage {
     # A village the world has not generated yet: world generation adds its villagers as new mobs,
     # and none of them is refused with a limit of 0.
     Write-SmokeConfig $sourceRules
-    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 4 rules' | Out-Null
+    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 7 rules' | Out-Null
     $found = Invoke-SmokeRcon -Command 'locate structure #minecraft:village' -Pattern 'nearest|Could not find'
     $at = [regex]::Match($found, 'at \[(-?\d+), ~, (-?\d+)\]')
     if (-not $at.Success) { throw "No village found: $found" }
