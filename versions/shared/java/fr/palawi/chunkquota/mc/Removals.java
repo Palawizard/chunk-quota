@@ -1,0 +1,234 @@
+package fr.palawi.chunkquota.mc;
+
+import fr.palawi.chunkquota.core.ModInfo;
+import fr.palawi.chunkquota.core.action.ActionBudget;
+import fr.palawi.chunkquota.core.action.ExcessPass;
+import fr.palawi.chunkquota.core.action.RemovalOrder;
+import fr.palawi.chunkquota.core.alert.ActionMessages;
+import fr.palawi.chunkquota.core.config.Config;
+import fr.palawi.chunkquota.core.count.ChunkKeys;
+import fr.palawi.chunkquota.core.count.DimensionCounts;
+import fr.palawi.chunkquota.core.incident.Incident;
+import fr.palawi.chunkquota.core.incident.Position;
+import fr.palawi.chunkquota.core.rules.RuleKind;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+import java.util.Collections;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Removes the excess of the open incidents (REM-01 to REM-04): a pass every
+ * {@code actions.removeEntities.seconds} over every incident, oldest first, and an entity pass on
+ * the tick after a chunk's entities load from disk. Runs from the server tick, so never during a
+ * chunk load or save, and only in loaded chunks. Server thread only.
+ */
+public final class Removals {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ModInfo.MOD_ID);
+    private static final int TICKS_PER_SECOND = 20;
+
+    private final boolean entities;
+    private final boolean blocks;
+    private final int passTicks;
+    private final ActionBudget budget;
+    private final Reference2ObjectOpenHashMap<ServerLevel, LongSet> entitiesLoaded =
+            new Reference2ObjectOpenHashMap<>();
+    private long lastPass;
+
+    /** @param previous the removals before a config reload, whose actions of the last minute still count */
+    Removals(Config config, Removals previous) {
+        entities = config.removeEntities();
+        blocks = config.removeBlocks();
+        passTicks = config.removeEntitiesSeconds() * TICKS_PER_SECOND;
+        if (previous == null) {
+            budget = new ActionBudget(
+                    config.removeEntitiesMaxPerPass(), config.removeBlocksMaxPerPass(), config.actionsMaxPerMinute());
+        } else {
+            budget = previous.budget.reloaded(
+                    config.removeEntitiesMaxPerPass(), config.removeBlocksMaxPerPass(), config.actionsMaxPerMinute());
+            lastPass = previous.lastPass;
+        }
+    }
+
+    /** An entity was loaded from disk: its chunk gets an entity pass on the next tick. */
+    public static void entityLoaded(Entity entity) {
+        QuotaServer state = QuotaServer.onServerThread();
+        if (state != null && entity.level() instanceof ServerLevel level) {
+            state.actions().removals().loaded(level, ChunkScan.chunkOf(entity.blockPosition()));
+        }
+    }
+
+    private void loaded(ServerLevel level, long chunk) {
+        if (entities) {
+            entitiesLoaded.computeIfAbsent(level, key -> new LongOpenHashSet()).add(chunk);
+        }
+    }
+
+    void tick(QuotaServer state) {
+        long now = state.now();
+        if (!entitiesLoaded.isEmpty()) {
+            budget.startPass();
+            for (Incident incident : oldestFirst(state)) {
+                LongSet chunks = entitiesLoaded.get(state.level(incident.dimension()));
+                if (chunks != null && chunks.contains(incident.chunk()) && kind(state, incident) == RuleKind.ENTITIES) {
+                    removeEntities(state, incident);
+                }
+            }
+            entitiesLoaded.clear();
+        }
+        if ((entities || blocks) && now - lastPass >= passTicks) {
+            lastPass = now;
+            budget.startPass();
+            for (Incident incident : oldestFirst(state)) {
+                RuleKind kind = kind(state, incident);
+                if (kind == RuleKind.ENTITIES && entities) {
+                    removeEntities(state, incident);
+                } else if (kind == RuleKind.BLOCKS && blocks) {
+                    removeBlocks(state, incident);
+                }
+            }
+        }
+    }
+
+    private static List<Incident> oldestFirst(QuotaServer state) {
+        List<Incident> incidents = state.counter().incidents().newestFirst();
+        Collections.reverse(incidents);
+        incidents.removeIf(incident -> !incident.open());
+        return incidents;
+    }
+
+    private static RuleKind kind(QuotaServer state, Incident incident) {
+        return state.config().rules().get(incident.rule()).kind();
+    }
+
+    private void removeEntities(QuotaServer state, Incident incident) {
+        ServerLevel level = state.level(incident.dimension());
+        long chunk = incident.chunk();
+        if (level == null || !overInLoadedChunk(state, level, incident) || !level.areEntitiesLoaded(chunk)) {
+            return;
+        }
+        DimensionCounts<BlockState, EntityType<?>> dimension = state.dimension(level);
+        int rule = incident.rule();
+        List<Entity> counted = ChunkScan.entities(state, level, chunk, rule);
+        boolean neverRemovedSeen = counted.stream().anyMatch(EntityDrops::neverRemoved);
+        ExcessPass.Result result = ExcessPass.run(
+                RemovalOrder.entities(counted, Entity::getUUID),
+                incident.limit(),
+                () -> dimension.count(chunk, rule),
+                () -> budget.takeEntities(state.now(), 1) == 1,
+                entity -> !entity.isRemoved()
+                        && ChunkScan.counts(state, entity, chunk, rule)
+                        && !ChunkScan.exemption(entity).exempt()
+                        && !EntityDrops.neverRemoved(entity),
+                entity -> {
+                    BlockPos pos = entity.blockPosition();
+                    LOGGER.info(ActionMessages.removedLog(
+                            incident,
+                            false,
+                            EntityType.getKey(entity.getType()).toString(),
+                            new Position(pos.getX(), pos.getY(), pos.getZ())));
+                    EntityDrops.remove(entity, level);
+                });
+        report(state, incident, dimension, false, result, neverRemovedSeen);
+    }
+
+    private void removeBlocks(QuotaServer state, Incident incident) {
+        ServerLevel level = state.level(incident.dimension());
+        if (level == null || !overInLoadedChunk(state, level, incident)) {
+            return;
+        }
+        long chunk = incident.chunk();
+        LevelChunk loaded = level.getChunkSource().getChunkNow(ChunkKeys.x(chunk), ChunkKeys.z(chunk));
+        if (loaded == null) {
+            return;
+        }
+        DimensionCounts<BlockState, EntityType<?>> dimension = state.dimension(level);
+        int rule = incident.rule();
+        ExcessPass.Result result = ExcessPass.run(
+                RemovalOrder.blocks(ChunkScan.blocks(dimension, loaded, rule)),
+                incident.limit(),
+                () -> dimension.count(chunk, rule),
+                () -> budget.takeBlocks(state.now(), 1) == 1,
+                position -> ChunkScan.contains(dimension.blockRules(level.getBlockState(blockPos(position))), rule),
+                position -> {
+                    BlockState block = level.getBlockState(blockPos(position));
+                    LOGGER.info(ActionMessages.removedLog(
+                            incident,
+                            true,
+                            BuiltInRegistries.BLOCK.getKey(block.getBlock()).toString(),
+                            position));
+                    breakBlock(level, blockPos(position), block);
+                });
+        report(state, incident, dimension, true, result, false);
+    }
+
+    private static boolean overInLoadedChunk(QuotaServer state, ServerLevel level, Incident incident) {
+        DimensionCounts<BlockState, EntityType<?>> dimension = state.dimension(level);
+        return !dimension.ignored()
+                && dimension.loaded(incident.chunk())
+                && dimension.count(incident.chunk(), incident.rule()) > incident.limit();
+    }
+
+    /**
+     * Breaks a block with its loot, or its own item when the loot gives nothing (the top half of a
+     * door, glass); its container drops its contents as it is removed. Drops follow
+     * {@code doTileDrops}, as {@link Block#popResource} checks it.
+     */
+    private static void breakBlock(ServerLevel level, BlockPos pos, BlockState block) {
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        List<ItemStack> drops = Block.getDrops(block, level, pos, blockEntity);
+        if (drops.isEmpty()) {
+            Item item = block.getBlock().asItem();
+            drops = item == Items.AIR ? List.of() : List.of(new ItemStack(item));
+        }
+        level.destroyBlock(pos, false);
+        for (ItemStack drop : drops) {
+            Block.popResource(level, pos, drop);
+        }
+    }
+
+    private void report(
+            QuotaServer state,
+            Incident incident,
+            DimensionCounts<BlockState, EntityType<?>> dimension,
+            boolean isBlocks,
+            ExcessPass.Result result,
+            boolean neverRemovedSeen) {
+        if (result.capped()) {
+            LOGGER.info(ActionMessages.cappedLog(incident, result.left()));
+        } else if (result.left() > 0 && neverRemovedSeen) {
+            LOGGER.info(ActionMessages.neverRemovedLog(incident, result.left()));
+        }
+        if (result.removed() > 0) {
+            incident.addAction(ActionMessages.action(isBlocks, result.removed()));
+            state.alerts()
+                    .acted(
+                            incident,
+                            ActionMessages.removed(
+                                    incident,
+                                    isBlocks,
+                                    result.removed(),
+                                    dimension.count(incident.chunk(), incident.rule()),
+                                    state.overInChunk(incident)),
+                            state.now());
+        }
+    }
+
+    private static BlockPos blockPos(Position position) {
+        return new BlockPos(position.x(), position.y(), position.z());
+    }
+}

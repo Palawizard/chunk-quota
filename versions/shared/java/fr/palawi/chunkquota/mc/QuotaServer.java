@@ -365,7 +365,7 @@ public final class QuotaServer {
         ticks++;
         counter.incidents().tick(now(), this::logClosed);
         alerts.tick(now());
-        actions.tick(now());
+        actions.tick(this);
         if (recount.tick(this::recountTargets, this::recount)) {
             LOGGER.debug(
                     "[{}] recount pass done: {} chunks, {} with drift", ModInfo.MOD_ID, recountedChunks, driftChunks);
@@ -432,7 +432,7 @@ public final class QuotaServer {
         alerts.opened(incident, overInChunk(incident), now());
     }
 
-    private List<AlertMessages.RuleCount> overInChunk(Incident incident) {
+    List<AlertMessages.RuleCount> overInChunk(Incident incident) {
         DimensionCounts<BlockState, EntityType<?>> dimension = counter.dimension(incident.dimension());
         List<AlertMessages.RuleCount> over = new ArrayList<>();
         for (int rule = 0; rule < counter.rules().size(); rule++) {
@@ -491,7 +491,7 @@ public final class QuotaServer {
         announce(incident);
     }
 
-    private ServerLevel level(String dimensionId) {
+    ServerLevel level(String dimensionId) {
         for (ServerLevel level : server.getAllLevels()) {
             if (Game.dimensionId(level).equals(dimensionId)) {
                 return level;

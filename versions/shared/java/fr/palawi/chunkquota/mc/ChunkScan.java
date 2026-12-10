@@ -8,7 +8,10 @@ import fr.palawi.chunkquota.core.rules.Exemption;
 import fr.palawi.chunkquota.mixin.PersistentEntitySectionManagerAccessor;
 import fr.palawi.chunkquota.mixin.ServerLevelAccessor;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
@@ -44,6 +47,27 @@ final class ChunkScan {
 
     /** The first block of the chunk that counts for the rule, lowest section first (CNT-04). */
     static Position firstBlock(DimensionCounts<BlockState, EntityType<?>> dimension, LevelChunk chunk, int rule) {
+        Position[] found = new Position[1];
+        scanBlocks(dimension, chunk, rule, position -> {
+            found[0] = position;
+            return false;
+        });
+        return found[0];
+    }
+
+    /** Every block of the chunk that counts for the rule (CNT-04). */
+    static List<Position> blocks(DimensionCounts<BlockState, EntityType<?>> dimension, LevelChunk chunk, int rule) {
+        List<Position> found = new ArrayList<>();
+        scanBlocks(dimension, chunk, rule, found::add);
+        return found;
+    }
+
+    /** Visits the blocks that count for the rule, lowest section first, while the visitor says so. */
+    private static void scanBlocks(
+            DimensionCounts<BlockState, EntityType<?>> dimension,
+            LevelChunk chunk,
+            int rule,
+            Predicate<Position> visitor) {
         LevelChunkSection[] sections = chunk.getSections();
         for (int i = 0; i < sections.length; i++) {
             LevelChunkSection section = sections[i];
@@ -54,17 +78,17 @@ final class ChunkScan {
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
-                        if (contains(dimension.blockRules(section.getBlockState(x, y, z)), rule)) {
-                            return new Position(
-                                    chunk.getPos().getMinBlockX() + x,
-                                    baseY + y,
-                                    chunk.getPos().getMinBlockZ() + z);
+                        if (contains(dimension.blockRules(section.getBlockState(x, y, z)), rule)
+                                && !visitor.test(new Position(
+                                        chunk.getPos().getMinBlockX() + x,
+                                        baseY + y,
+                                        chunk.getPos().getMinBlockZ() + z))) {
+                            return;
                         }
                     }
                 }
             }
         }
-        return null;
     }
 
     /** Every entity whose entity section lies in the chunk, as the entity counts place them. */
@@ -99,13 +123,29 @@ final class ChunkScan {
     static Position firstEntity(QuotaServer state, ServerLevel level, long chunk, int rule) {
         Position[] found = new Position[1];
         forEachEntity(level, chunk, entity -> {
-            EntityCount count = ((CountedEntity) entity).chunkquota$count();
-            if (found[0] == null && count != null && count.state() == state && contains(count.rules(), rule)) {
+            if (found[0] == null && counts(state, entity, chunk, rule)) {
                 BlockPos pos = entity.blockPosition();
                 found[0] = new Position(pos.getX(), pos.getY(), pos.getZ());
             }
         });
         return found[0];
+    }
+
+    /** Every entity of the chunk that {@code state} counts for the rule. */
+    static List<Entity> entities(QuotaServer state, ServerLevel level, long chunk, int rule) {
+        List<Entity> found = new ArrayList<>();
+        forEachEntity(level, chunk, entity -> {
+            if (counts(state, entity, chunk, rule)) {
+                found.add(entity);
+            }
+        });
+        return found;
+    }
+
+    /** Whether {@code state} counts the entity for the rule in the chunk. */
+    static boolean counts(QuotaServer state, Entity entity, long chunk, int rule) {
+        EntityCount count = ((CountedEntity) entity).chunkquota$count();
+        return count != null && count.state() == state && count.chunk() == chunk && contains(count.rules(), rule);
     }
 
     /** The chunks that hold entities, loaded or waiting for their chunk; a copy. */

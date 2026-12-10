@@ -4,6 +4,7 @@ import fr.palawi.chunkquota.mc.EntityAdds;
 import fr.palawi.chunkquota.mc.HookTrace;
 import fr.palawi.chunkquota.mc.QuotaServer;
 import fr.palawi.chunkquota.mc.Refusals;
+import fr.palawi.chunkquota.mc.Removals;
 import java.util.stream.Stream;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -44,6 +45,9 @@ abstract class PersistentEntitySectionManagerMixin {
                             + entity.blockPosition().toShortString());
         }
         QuotaServer.entityAdded(entity);
+        if (loadedFromDisk) {
+            Removals.entityLoaded(entity);
+        }
     }
 
     @Inject(method = "addWorldGenChunkEntities", at = @At("HEAD"))

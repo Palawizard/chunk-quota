@@ -12,9 +12,10 @@
     "CommandsMixin",
     "DoubleHighBlockItemMixin",
     "EntityMixin",
-    "EntityTypeMixin",
     "EntitySectionCallbackMixin",
+    "EntityTypeMixin",
     "LevelChunkMixin",
+    "LivingEntityInvoker",
     "MinecraftServerMixin",
     "MobMixin",
     "PersistentEntitySectionManagerAccessor",
@@ -23,6 +24,7 @@
     "ServerLevelAccessor",
     "ServerLevelMixin",
     "SpawnEggItemMixin",
+    "VehicleEntityInvoker",
     "WitherSkullBlockMixin"
   ],
   "injectors": {

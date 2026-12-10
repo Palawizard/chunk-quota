@@ -10,7 +10,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * What the actions of the config (DENY, REM) keep between two events: the folded refusal log
- * lines and the spacing of player messages. Made with each config; a reload writes the folded
+ * lines, the spacing of player messages and the removal passes. Made with each config; a reload writes the folded
  * lines of the previous one. Server thread only.
  */
 final class QuotaActions {
@@ -20,14 +20,17 @@ final class QuotaActions {
 
     private final RefusalLog refusalLog;
     private final PlayerNotices notices;
+    private final Removals removals;
 
     QuotaActions(Config config, QuotaActions previous) {
         refusalLog = new RefusalLog(config.alertsCooldownSeconds() * TICKS_PER_SECOND);
         if (previous == null) {
             notices = new PlayerNotices(NOTICE_GAP_TICKS);
+            removals = new Removals(config, null);
         } else {
             previous.refusalLog.flush(QuotaActions::log);
             notices = previous.notices;
+            removals = new Removals(config, previous.removals);
         }
     }
 
@@ -40,8 +43,13 @@ final class QuotaActions {
         return notices.send(player, tick);
     }
 
-    void tick(long tick) {
-        refusalLog.tick(tick, QuotaActions::log);
+    Removals removals() {
+        return removals;
+    }
+
+    void tick(QuotaServer state) {
+        refusalLog.tick(state.now(), QuotaActions::log);
+        removals.tick(state);
     }
 
     private static void log(RefusalLog.Line line) {
