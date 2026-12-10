@@ -1,6 +1,7 @@
 package fr.palawi.chunkquota.core.rules;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 /**
@@ -18,6 +19,7 @@ public final class RuleMatcher<K> {
     private final TargetFacts<K> facts;
     private final int[] candidates;
     private final Reference2ObjectOpenHashMap<K, int[]> cache = new Reference2ObjectOpenHashMap<>();
+    private final Object2ObjectOpenHashMap<IntArrayList, int[]> interned = new Object2ObjectOpenHashMap<>();
 
     RuleMatcher(RuleSet rules, RuleKind kind, TargetFacts<K> facts) {
         this.rules = rules;
@@ -33,7 +35,8 @@ public final class RuleMatcher<K> {
 
     /**
      * The indexes in the rule set of every rule the key matches, in rule order. The array is
-     * shared: callers must not change it.
+     * shared: callers must not change it. Keys that match the same rules get the same array, so a
+     * block that only changes state (a hopper powered by redstone) compares equal by identity.
      */
     public int[] rulesFor(K key) {
         int[] matched = cache.get(key);
@@ -55,6 +58,14 @@ public final class RuleMatcher<K> {
                 matched.add(index);
             }
         }
-        return matched.isEmpty() ? NONE : matched.toIntArray();
+        if (matched.isEmpty()) {
+            return NONE;
+        }
+        int[] shared = interned.get(matched);
+        if (shared == null) {
+            shared = matched.toIntArray();
+            interned.put(matched, shared);
+        }
+        return shared;
     }
 }

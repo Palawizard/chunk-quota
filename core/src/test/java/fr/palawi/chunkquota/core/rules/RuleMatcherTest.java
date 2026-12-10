@@ -2,6 +2,7 @@ package fr.palawi.chunkquota.core.rules;
 
 import static fr.palawi.chunkquota.core.rules.GameFacts.block;
 import static fr.palawi.chunkquota.core.rules.GameFacts.entity;
+import static fr.palawi.chunkquota.core.rules.GameFacts.state;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -104,6 +105,18 @@ class RuleMatcherTest {
             assertSame(first, entities.rulesFor(cow));
         }
         assertEquals(asked, facts.asked.get(cow));
+    }
+
+    @Test
+    void keysMatchingTheSameRulesShareOneArray() {
+        assertSame(
+                blocks.rulesFor(state("minecraft:hopper[enabled=true,facing=down]")),
+                blocks.rulesFor(state("minecraft:hopper[enabled=false,facing=down]")));
+        assertSame(entities.rulesFor(entity("cow")), entities.rulesFor(entity("mooshroom")));
+        blocks.clear();
+        assertSame(
+                blocks.rulesFor(state("minecraft:hopper[enabled=true,facing=north]")),
+                blocks.rulesFor(state("minecraft:hopper[enabled=false,facing=north]")));
     }
 
     @Test
