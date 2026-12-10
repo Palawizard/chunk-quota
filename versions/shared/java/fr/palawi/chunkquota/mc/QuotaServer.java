@@ -433,16 +433,7 @@ public final class QuotaServer {
     }
 
     List<AlertMessages.RuleCount> overInChunk(Incident incident) {
-        DimensionCounts<BlockState, EntityType<?>> dimension = counter.dimension(incident.dimension());
-        List<AlertMessages.RuleCount> over = new ArrayList<>();
-        for (int rule = 0; rule < counter.rules().size(); rule++) {
-            int limit = counter.rules().get(rule).limit();
-            int count = rule == incident.rule() ? incident.count() : dimension.count(incident.chunk(), rule);
-            if (dimension.applies(rule) && count > limit) {
-                over.add(new AlertMessages.RuleCount(counter.rules().get(rule).name(), count, limit));
-            }
-        }
-        return over;
+        return AlertMessages.overInChunk(incident, counter.rules(), counter.dimension(incident.dimension()));
     }
 
     /**
