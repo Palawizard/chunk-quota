@@ -336,6 +336,11 @@ public final class QuotaServer {
         count.dimension().entityRemoved(count.chunk(), count.rules(), unloaded, state.now());
     }
 
+    /** A counted entity that became exempt (RULE-02) leaves the counts, as a removal would. */
+    static void exempted(Entity entity) {
+        entityRemoved(entity, Entity.RemovalReason.DISCARDED);
+    }
+
     static QuotaServer onServerThread() {
         QuotaServer state = current;
         return state != null && state.server.isSameThread() ? state : null;

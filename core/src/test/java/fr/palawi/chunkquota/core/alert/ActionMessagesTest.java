@@ -47,6 +47,17 @@ class ActionMessagesTest {
     }
 
     @Test
+    void logsARemovalThatLeftItsTarget() {
+        Incident incident = hoppers();
+        assertEquals(
+                "[Chunk Quota] #1 hoppers: could not break minecraft:water at minecraft:overworld 1 2 3",
+                ActionMessages.failedLog(incident, true, "minecraft:water", new Position(1, 2, 3)));
+        assertEquals(
+                "[Chunk Quota] #1 hoppers: could not remove minecraft:cow at minecraft:overworld 1 2 3",
+                ActionMessages.failedLog(incident, false, "minecraft:cow", new Position(1, 2, 3)));
+    }
+
+    @Test
     void logsTheSkippedRemovals() {
         Incident incident = hoppers();
         assertEquals(

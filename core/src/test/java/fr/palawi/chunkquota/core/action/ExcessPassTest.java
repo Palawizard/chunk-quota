@@ -28,9 +28,10 @@ class ExcessPassTest {
             return ordered;
         }
 
-        void remove(int target) {
+        boolean remove(int target) {
             present.remove(target);
             removed.add(target);
+            return true;
         }
     }
 
@@ -86,7 +87,7 @@ class ExcessPassTest {
         ExcessPass.Result result =
                 ExcessPass.run(List.copyOf(mobs), 0, mobs::size, () -> true, mob -> !mob.equals("wither"), mob -> {
                     mobs.remove(mob);
-                    removed.add(mob);
+                    return removed.add(mob);
                 });
         assertEquals(new ExcessPass.Result(2, 1, false), result);
         assertEquals(List.of("cow-a", "cow-b"), removed);
@@ -100,10 +101,27 @@ class ExcessPassTest {
         ExcessPass.Result result =
                 ExcessPass.run(List.copyOf(halves), 2, halves::size, () -> true, halves::contains, half -> {
                     String door = half.substring(0, 5);
-                    halves.removeIf(other -> other.startsWith(door));
+                    return halves.removeIf(other -> other.startsWith(door));
                 });
         assertEquals(new ExcessPass.Result(1, 0, false), result);
         assertEquals(List.of("door2-top", "door2-bottom"), halves);
+    }
+
+    @Test
+    void countsNoRemovalForATargetThatStays() {
+        // A water source under a block rule: breaking it puts the same state back.
+        Chunk blocks = new Chunk(4);
+        int[] taken = {0};
+        ExcessPass.Result result = ExcessPass.run(
+                blocks.ordered(),
+                2,
+                blocks.present::size,
+                () -> ++taken[0] <= 10,
+                blocks.present::contains,
+                target -> target != 0 && blocks.remove(target));
+        assertEquals(new ExcessPass.Result(2, 0, false), result);
+        assertEquals(List.of(1, 2), blocks.removed);
+        assertEquals(3, taken[0]);
     }
 
     @Test

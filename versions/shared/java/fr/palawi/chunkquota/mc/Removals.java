@@ -17,6 +17,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -35,8 +36,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Removes the excess of the open incidents (REM-01 to REM-04): a pass every
  * {@code actions.removeEntities.seconds} over every incident, oldest first, and an entity pass on
- * the first tick where a chunk whose entities loaded from disk is loaded with them. Runs from the server tick, so never during a
- * chunk load or save, and only in loaded chunks. Server thread only.
+ * the first tick where a chunk whose entities loaded from disk is loaded with them. Runs from the
+ * server tick, so never during a chunk load or save, and only in loaded chunks. Server thread only.
  */
 public final class Removals {
     private static final Logger LOGGER = LoggerFactory.getLogger(ModInfo.MOD_ID);
@@ -165,20 +166,35 @@ public final class Removals {
                 incident.limit(),
                 () -> dimension.count(chunk, rule),
                 () -> budget.takeEntities(state.now(), 1) == 1,
-                entity -> !entity.isRemoved()
-                        && ChunkScan.counts(state, entity, chunk, rule)
-                        && !ChunkScan.exemption(entity).exempt()
-                        && !EntityDrops.neverRemoved(entity),
+                entity -> removable(state, entity, chunk, rule),
                 entity -> {
                     BlockPos pos = entity.blockPosition();
-                    LOGGER.info(ActionMessages.removedLog(
+                    return act(
                             incident,
                             false,
                             EntityType.getKey(entity.getType()).toString(),
-                            new Position(pos.getX(), pos.getY(), pos.getZ())));
-                    EntityDrops.remove(entity, level);
+                            new Position(pos.getX(), pos.getY(), pos.getZ()),
+                            () -> {
+                                EntityDrops.remove(entity, level);
+                                return entity.isRemoved();
+                            });
                 });
         report(state, incident, dimension, false, result, neverRemovedSeen);
+    }
+
+    /**
+     * An entity named, tamed or leashed since its chunk was counted still counts until the next
+     * recount: it leaves the count here, so the pass does not remove another one in its place.
+     */
+    private static boolean removable(QuotaServer state, Entity entity, long chunk, int rule) {
+        if (entity.isRemoved() || !ChunkScan.counts(state, entity, chunk, rule) || EntityDrops.neverRemoved(entity)) {
+            return false;
+        }
+        if (ChunkScan.exemption(entity).exempt()) {
+            QuotaServer.exempted(entity);
+            return false;
+        }
+        return true;
     }
 
     private void removeBlocks(QuotaServer state, Incident incident) {
@@ -201,12 +217,12 @@ public final class Removals {
                 position -> ChunkScan.contains(dimension.blockRules(level.getBlockState(blockPos(position))), rule),
                 position -> {
                     BlockState block = level.getBlockState(blockPos(position));
-                    LOGGER.info(ActionMessages.removedLog(
+                    return act(
                             incident,
                             true,
                             BuiltInRegistries.BLOCK.getKey(block.getBlock()).toString(),
-                            position));
-                    breakBlock(level, blockPos(position), block);
+                            position,
+                            () -> breakBlock(level, blockPos(position), block));
                 });
         report(state, incident, dimension, true, result, false);
     }
@@ -219,21 +235,48 @@ public final class Removals {
     }
 
     /**
+     * Runs one removal and logs it once done. A removal that leaves its target, or throws (a modded
+     * block whose loot fails), is logged as failed and the pass goes on: thrown from the server
+     * tick, the exception would stop the server, and the next pass after a restart would hit the
+     * same target.
+     */
+    private static boolean act(
+            Incident incident, boolean isBlock, String target, Position position, BooleanSupplier removal) {
+        boolean done;
+        try {
+            done = removal.getAsBoolean();
+        } catch (RuntimeException e) {
+            LOGGER.error(ActionMessages.failedLog(incident, isBlock, target, position), e);
+            return false;
+        }
+        if (done) {
+            LOGGER.info(ActionMessages.removedLog(incident, isBlock, target, position));
+        } else {
+            LOGGER.warn(ActionMessages.failedLog(incident, isBlock, target, position));
+        }
+        return done;
+    }
+
+    /**
      * Breaks a block with its loot, or its own item when the loot gives nothing (the top half of a
      * door, glass); its container drops its contents as it is removed. Drops follow
-     * {@code doTileDrops}, as {@link Block#popResource} checks it.
+     * {@code doTileDrops}, as {@link Block#popResource} checks it. A block the level does not change
+     * (a fluid source) drops nothing.
      */
-    private static void breakBlock(ServerLevel level, BlockPos pos, BlockState block) {
+    private static boolean breakBlock(ServerLevel level, BlockPos pos, BlockState block) {
         BlockEntity blockEntity = level.getBlockEntity(pos);
         List<ItemStack> drops = Block.getDrops(block, level, pos, blockEntity);
         if (drops.isEmpty()) {
             Item item = block.getBlock().asItem();
             drops = item == Items.AIR ? List.of() : List.of(new ItemStack(item));
         }
-        level.destroyBlock(pos, false);
+        if (!level.destroyBlock(pos, false)) {
+            return false;
+        }
         for (ItemStack drop : drops) {
             Block.popResource(level, pos, drop);
         }
+        return true;
     }
 
     private void report(

@@ -25,6 +25,15 @@ public final class ActionMessages {
                 + incident.limit();
     }
 
+    /**
+     * The log line of a removal that left its target in place: {@code [Chunk Quota] #4 hoppers:
+     * could not break minecraft:water at minecraft:overworld 1 2 3}.
+     */
+    public static String failedLog(Incident incident, boolean block, String target, Position position) {
+        return PREFIX + "#" + incident.id() + " " + incident.ruleName() + ": could not "
+                + (block ? "break " : "remove ") + target + " at " + incident.dimension() + " " + position;
+    }
+
     /** The log line of a pass the action cap stopped while the chunk stays over the limit. */
     public static String cappedLog(Incident incident, int left) {
         return PREFIX + "#" + incident.id() + " " + incident.ruleName() + ": removal skipped, action cap reached, "
