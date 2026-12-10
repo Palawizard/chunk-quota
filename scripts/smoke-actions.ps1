@@ -14,8 +14,9 @@
 #   - 40 cows over 30: 10 removed, no loot; a chest minecart over 0: the minecart item and its
 #     diamonds; a zombie over 0: its picked-up sword, not its helmet (drop chance 0);
 #   - one log line per removal and one staff line per incident and pass.
-# Last, 5 cows in a chunk no player loads, over a limit of 2 while it is unloaded: with a pass
-# every hour, loading the chunk again removes 3 of them at once.
+# Last, 5 cows in a chunk no player loads: they leave the count when it unloads and come back when
+# it loads; over a limit of 2 while it is unloaded, with a pass every hour, loading the chunk again
+# removes 3 of them at once.
 # Then the markers of show (CMD-04): StaffBot alone gets a box around each of the top 3 hoppers
 # and at 3 cows, each with its data, plus a label; they go after their lifetime of 3 s, when a new
 # show replaces them, and on show off.
@@ -257,6 +258,11 @@ function Invoke-SmokeLoadRemoval {
     Invoke-SmokeRcon -Command "forceload remove $x $z" -Pattern '^Unmarked chunk' | Out-Null
     # Selectors stop finding the cows as soon as the chunk loses its ticket, while they stay in memory
     # until the chunk unloads; the count only drops when they leave memory.
+    Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 0 -Seconds 60
+    Invoke-SmokeRcon -Command "forceload add $x $z" -Pattern '^Marked chunk' | Out-Null
+    Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 5 -Seconds 30
+    Write-Host '  the cows of a chunk left the count when it unloaded and came back when it loaded'
+    Invoke-SmokeRcon -Command "forceload remove $x $z" -Pattern '^Unmarked chunk' | Out-Null
     Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 0 -Seconds 60
     $offset = Get-SmokeLogOffset
     Write-SmokeConfig (Get-SmokeRemovalRules -Remove $true -Seconds 3600 -CowLimit 2)
