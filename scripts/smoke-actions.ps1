@@ -4,29 +4,20 @@
 #   - PlainBot (no op) places a hopper over the limit: refused, the block stays air on the server
 #     and on the client, the client gets its inventory again with the hopper in its hand and an
 #     action bar message, and the server log has the refusal line; StaffBot gets no chat line;
-#   - PlainBot places a door, two blocks for a limit of one, and a bed over a limit of 0: refused,
-#     the door's two halves and the bed's foot stay air on the server and on the client;
-#   - StaffBot (op level 2, so chunkquota.bypass) places a hopper over the limit: placed;
+#   - PlainBot places a door and a bed, two blocks each for a limit of one: refused, both halves
+#     stay air on the server and on the client; a bed across a chunk border is placed;
+#   - StaffBot (op level 2, so chunkquota.bypass) and a fake player place a hopper over the limit:
+#     placed;
 #   - cows summoned by command over the limit are let through; PlainBot's cow egg is refused and
 #     given back, and so is a dispenser's, the second refusal folded into a later line;
-#   - a mooshroom sheared by a dispenser becomes a cow over the limit, and a tadpole grows into a
-#     frog over a limit of 0: both conversions are let through.
+#   - a mooshroom sheared by a dispenser becomes a cow over the limit, a tadpole grows into a frog
+#     over a limit of 0, and a pig and a villager struck by lightning turn into a zombified piglin
+#     and a witch over limits of 0: the conversions are let through.
 # A reload to rules without the hoppers rule closes the hopper incidents, each logged, and answers
 # their number. In the same chunk: an armor stand placed by PlainBot and a boat from a dispenser are
 # let through over a limit of 0, a spawner spawns no cow (the pig riding each cow it makes is added
 # on its own) and breeding gives no baby; a village generated for the test keeps its villagers with
-# a limit of 0.
-# Then, in the next chunk east, a scene built with the removals off, which a reload turns on:
-#   - 40 hoppers over a limit of 32: the 8 of the top row are broken, the hopper items and their
-#     iron ingots on the ground; 40 glass blocks over 32: 8 glass items;
-#   - 40 cows over 30, 3 of them first in the removal order and named just before the pass: the
-#     named ones stay and leave the count, 7 others are removed, no loot;
-#   - a chest minecart over 0: the minecart item and its diamonds; a zombie over 0: its picked-up
-#     sword, not its helmet (drop chance 0); a wither over 0 stays, and the log says why;
-#   - one log line per removal and one staff line per incident and pass.
-# Last, 5 cows in a chunk no player loads: they leave the count when it unloads and come back when
-# it loads; over a limit of 2 while it is unloaded, with a pass every hour, loading the chunk again
-# removes 3 of them at once.
+# a limit of 0. The removal scenarios are in smoke-removals.ps1.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 $denyRules = @'
@@ -332,166 +323,4 @@ function Invoke-SmokeVillage {
         Invoke-SmokeRcon -Command "forceload remove $area" | Out-Null
     }
     Write-Host "  the village generated at $vx $vz kept its villagers with a limit of 0, counted and alerted"
-}
-
-function Get-SmokeRemovalRules {
-    param([bool]$Remove, [int]$Seconds = 2, [int]$CowLimit = 30)
-    $on = if ($Remove) { 'true' } else { 'false' }
-    return @"
-{
-  "alerts": {"cooldownSeconds": 0, "maxLinesPerMinute": 1000},
-  "incidents": {"closeAfterSeconds": 1},
-  "recount": {"seconds": 2},
-  "actions": {
-    "maxPerMinute": 1000,
-    "removeEntities": {"enabled": $on, "seconds": $Seconds},
-    "removeBlocks": {"enabled": $on, "maxPerPass": 50}
-  },
-  "rules": [
-    {"name": "hoppers", "kind": "blocks", "targets": ["minecraft:hopper"], "limit": 32},
-    {"name": "glass", "kind": "blocks", "targets": ["minecraft:glass"], "limit": 32},
-    {"name": "cows", "kind": "entities", "targets": ["minecraft:cow"], "limit": $CowLimit},
-    {"name": "minecarts", "kind": "entities", "targets": ["minecraft:chest_minecart"], "limit": 0},
-    {"name": "zombies", "kind": "entities", "targets": ["minecraft:zombie"], "limit": 0},
-    {"name": "withers", "kind": "entities", "targets": ["minecraft:wither"], "limit": 0}
-  ]
-}
-"@
-}
-
-function Get-SmokeGroundItems {
-    # The items lying in a box, as /cqtest items answers them: 'items minecraft:glass=8 ...'.
-    param([string]$From, [string]$To)
-    return Invoke-SmokeRcon -Command "cqtest items $From $To" -Pattern '^items'
-}
-
-function Invoke-SmokeRemovals {
-    # Chunk 264 250, loaded by the two clients standing two chunks west. Built with the removals off,
-    # then a reload turns them on: the next pass removes the excess.
-    $x0 = 4224
-    $z0 = 4000
-    Wait-SmokeLoaded @("$x0 199 $z0", "$($x0 + 15) 199 $($z0 + 15)")
-    Invoke-SmokeRcon -Command "fill $x0 199 $z0 $($x0 + 15) 199 $($z0 + 15) minecraft:stone" -Pattern 'Successfully filled|No blocks were filled' | Out-Null
-    Invoke-SmokeRcon -Command "fill $x0 200 $z0 $($x0 + 15) 210 $($z0 + 15) minecraft:air" -Pattern 'Successfully filled|No blocks were filled' | Out-Null
-    Invoke-SmokeRcon -Command "kill @e[type=!minecraft:player,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" | Out-Null
-    Write-SmokeConfig (Get-SmokeRemovalRules -Remove $false)
-    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 6 rules' | Out-Null
-
-    # 32 hoppers and 32 glass blocks on the ground, far from the 8 of each placed one block higher,
-    # whose drops would otherwise fall into a hopper.
-    $ingots = '{Items:[{Slot:0b,id:"minecraft:iron_ingot",count:3}]}'
-    Invoke-SmokeRcon -Command "fill $x0 200 $z0 $($x0 + 15) 200 $($z0 + 1) minecraft:hopper" -Pattern 'Successfully filled' | Out-Null
-    Invoke-SmokeRcon -Command "fill $x0 200 $($z0 + 4) $($x0 + 15) 200 $($z0 + 5) minecraft:glass" -Pattern 'Successfully filled' | Out-Null
-    Invoke-SmokeRcon -Command "fill $x0 201 $($z0 + 15) $($x0 + 7) 201 $($z0 + 15) minecraft:hopper$ingots" -Pattern 'Successfully filled' | Out-Null
-    Invoke-SmokeRcon -Command "fill $($x0 + 8) 201 $($z0 + 11) $($x0 + 15) 201 $($z0 + 11) minecraft:glass" -Pattern 'Successfully filled' | Out-Null
-    # The first 3 cows have the lowest UUIDs, the front of the removal order: named before the pass.
-    for ($i = 0; $i -lt 40; $i++) {
-        $x = $x0 + 1 + ($i % 10)
-        $z = $z0 + 6 + [math]::Floor($i / 10)
-        $uuid = if ($i -lt 3) { ",UUID:[I;-2147483648,0,0,$($i + 1)]" } else { '' }
-        Invoke-SmokeRcon -Command "summon minecraft:cow $x.5 200 $z.5 {NoAI:1b$uuid}" -Pattern 'Summoned' | Out-Null
-    }
-    Invoke-SmokeRcon -Command "summon minecraft:chest_minecart $($x0 + 13).5 200 $($z0 + 8).5 {Items:[{Slot:0b,id:`"minecraft:diamond`",count:5}]}" -Pattern 'Summoned' | Out-Null
-    # The sword was picked up (drop chance above 1); the helmet keeps it from burning, and never drops.
-    Invoke-SmokeRcon -Command "summon minecraft:zombie $($x0 + 13).5 200 $($z0 + 14).5 {NoAI:1b,HandItems:[{id:`"minecraft:iron_sword`",count:1},{}],HandDropChances:[2.0f,0.0f],ArmorItems:[{},{},{},{id:`"minecraft:leather_helmet`",count:1}],ArmorDropChances:[0.0f,0.0f,0.0f,0.0f]}" -Pattern 'Summoned' | Out-Null
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'hoppers' -Count 40
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'glass' -Count 40
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 40
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'minecarts' -Count 1
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'zombies' -Count 1
-    # Above the ground hoppers, away from the drops checked below; its nether star falls into a hopper.
-    Invoke-SmokeRcon -Command "summon minecraft:wither $($x0 + 13).5 203 $($z0 + 1).5 {NoAI:1b}" -Pattern 'Summoned' | Out-Null
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'withers' -Count 1
-
-    $offset = Get-SmokeLogOffset
-    for ($i = 1; $i -le 3; $i++) {
-        Invoke-SmokeRcon -Command "data merge entity 80000000-0000-0000-0000-00000000000$i {CustomName:'`"kept`"'}" -Pattern 'Modified entity data' | Out-Null
-    }
-    $staffOffset = (Get-JoinBotLog $serverDir 'StaffBot').Length
-    Write-SmokeConfig (Get-SmokeRemovalRules -Remove $true)
-    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 6 rules' | Out-Null
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'hoppers' -Count 32
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'glass' -Count 32
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'cows' -Count 30
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'minecarts' -Count 0
-    Wait-SmokeCount -X $x0 -Z $z0 -Rule 'zombies' -Count 0
-    $log = (Get-ServerLogText $serverDir).Substring($offset)
-    $broken = [regex]::Matches($log, "broke minecraft:hopper at minecraft:overworld (42[23]\d) (\d+) (\d+), over the limit of 32")
-    if ($broken.Count -ne 8) { throw "The pass broke $($broken.Count) hoppers, expected 8." }
-    foreach ($line in $broken) {
-        if ($line.Groups[2].Value -ne '201' -or $line.Groups[3].Value -ne "$($z0 + 15)") { throw "A hopper was broken out of the top row: $($line.Value)" }
-    }
-    $removedCows = [regex]::Matches($log, 'removed minecraft:cow at minecraft:overworld 42[23]\d ').Count
-    if ($removedCows -ne 7) { throw "The pass removed $removedCows cows, expected 7." }
-    $kept = Invoke-SmokeRcon -Command "execute if entity @e[type=minecraft:cow,name=kept,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" -Pattern '^Test (passed|failed)'
-    if ($kept -notmatch '^Test passed, count: 3\b') { throw "The named cows did not all stay: $kept" }
-    Wait-SmokeLog -Offset $offset -Pattern 'withers: removal skipped, 1 over the limit of 0 in minecraft:overworld chunk 264 250, the ender dragon and the wither are never removed' | Out-Null
-    $wither = Invoke-SmokeRcon -Command "execute if entity @e[type=minecraft:wither,x=$x0,y=190,z=$z0,dx=16,dy=40,dz=16]" -Pattern '^Test (passed|failed)'
-    if ($wither -notmatch '^Test passed') { throw 'The wither was removed.' }
-    Invoke-SmokeRcon -Command 'kill @e[type=minecraft:wither]' -Pattern 'Killed' | Out-Null
-    for ($x = $x0; $x -le $x0 + 7; $x++) { Assert-SmokeBlock -X $x -Y 201 -Z ($z0 + 15) -Block 'minecraft:air' }
-    Assert-SmokeBlock -X ($x0 + 8) -Y 201 -Z ($z0 + 11) -Block 'minecraft:air'
-
-    $deadline = (Get-Date).AddSeconds(15)
-    $expected = @{
-        'top hoppers' = @("$($x0 - 1) 199 $($z0 + 13)", "$($x0 + 9) 203 $($z0 + 17)", 'items minecraft:hopper=8 minecraft:iron_ingot=24')
-        'top glass' = @("$($x0 + 7) 199 $($z0 + 10)", "$($x0 + 16) 203 $($z0 + 12)", 'items minecraft:glass=8')
-        'minecart' = @("$($x0 + 11) 199 $($z0 + 5)", "$($x0 + 16) 203 $($z0 + 9)", 'items minecraft:chest_minecart=1 minecraft:diamond=5')
-        'zombie' = @("$($x0 + 11) 199 $($z0 + 13)", "$($x0 + 16) 203 $($z0 + 17)", 'items minecraft:iron_sword=1')
-    }
-    foreach ($name in $expected.Keys) {
-        $box = $expected[$name]
-        while (($items = Get-SmokeGroundItems -From $box[0] -To $box[1]) -ne $box[2]) {
-            if ((Get-Date) -gt $deadline) {
-                $around = Get-SmokeGroundItems -From "$($x0 - 8) 190 $($z0 - 8)" -To "$($x0 + 24) 210 $($z0 + 24)"
-                throw "The drops of the $name are '$items', expected '$($box[2])'; around the chunk: '$around'."
-            }
-            Start-Sleep -Milliseconds 500
-        }
-    }
-    $cowDrops = Get-SmokeGroundItems -From "$x0 199 $($z0 + 5)" -To "$($x0 + 10) 203 $($z0 + 9)"
-    if ($cowDrops -ne 'items') { throw "The removed cows dropped loot: $cowDrops" }
-    $staff = (Get-JoinBotLog $serverDir 'StaffBot').Substring($staffOffset)
-    foreach ($pattern in 'hoppers 32/32: broke 8 blocks at', 'glass 32/32: broke 8 blocks at', 'cows 30/30: removed 7 entities at', 'minecarts 0/0: removed 1 entity at', 'zombies 0/0: removed 1 entity at') {
-        if ($staff -notmatch "chat: \[Chunk Quota\] #\d+ $pattern") { throw "StaffBot got no '$pattern' line." }
-    }
-    Write-Host '  the removals broke the 8 top hoppers and glass blocks with their drops and contents, removed 7 of 40 cows without loot past the 3 named ones, a chest minecart with its items and a zombie with its picked-up sword, and left the wither, each pass with one staff line'
-}
-
-function Invoke-SmokeLoadRemoval {
-    # Chunk 270 240, far from the two clients: only forceload loads it.
-    $x = 4320
-    $z = 3840
-    Write-SmokeConfig (Get-SmokeRemovalRules -Remove $false -CowLimit 2)
-    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 6 rules' | Out-Null
-    Invoke-SmokeRcon -Command "forceload add $x $z" -Pattern '^Marked chunk' | Out-Null
-    Wait-SmokeLoaded @("$x 200 $z")
-    Invoke-SmokeRcon -Command "kill @e[type=minecraft:cow,x=$x,y=-64,z=$z,dx=16,dy=400,dz=16]" | Out-Null
-    Start-Sleep -Seconds 2
-    for ($i = 0; $i -lt 5; $i++) {
-        Invoke-SmokeRcon -Command "summon minecraft:cow $($x + 2 + 2 * $i).5 200 $($z + 8).5 {NoAI:1b}" -Pattern 'Summoned' | Out-Null
-    }
-    Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 5
-    Invoke-SmokeRcon -Command "forceload remove $x $z" -Pattern '^Unmarked chunk' | Out-Null
-    # Selectors stop finding the cows as soon as the chunk loses its ticket, while they stay in memory
-    # until the chunk unloads; the count only drops when they leave memory.
-    Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 0 -Seconds 60
-    Invoke-SmokeRcon -Command "forceload add $x $z" -Pattern '^Marked chunk' | Out-Null
-    Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 5 -Seconds 30
-    Write-Host '  the cows of a chunk left the count when it unloaded and came back when it loaded'
-    Invoke-SmokeRcon -Command "forceload remove $x $z" -Pattern '^Unmarked chunk' | Out-Null
-    Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 0 -Seconds 60
-    $offset = Get-SmokeLogOffset
-    Write-SmokeConfig (Get-SmokeRemovalRules -Remove $true -Seconds 3600 -CowLimit 2)
-    Invoke-SmokeRcon -Command 'chunkquota reload' -Pattern '^\[Chunk Quota\] Config reloaded: 6 rules' | Out-Null
-    try {
-        Invoke-SmokeRcon -Command "forceload add $x $z" -Pattern '^Marked chunk' | Out-Null
-        Wait-SmokeLoaded @("$x 200 $z")
-        Wait-SmokeCount -X $x -Z $z -Rule 'cows' -Count 2
-        $removed = [regex]::Matches((Get-ServerLogText $serverDir).Substring($offset), 'removed minecraft:cow at minecraft:overworld 43[23]\d ').Count
-        if ($removed -ne 3) { throw "Loading the chunk removed $removed cows, expected 3." }
-    } finally {
-        Invoke-SmokeRcon -Command "forceload remove $x $z" | Out-Null
-    }
-    Write-Host '  loading a chunk over a limit removed its excess cows at once, with the next pass an hour away'
 }

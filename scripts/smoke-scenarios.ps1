@@ -11,12 +11,14 @@
 #     entity add from each source, entity chunk change, entity removal, block placement by a
 #     dispenser. The trace logs each hook once per boot, so a wait proves that the hook was
 #     reached during the boot, not that this step reached it.
-# Then the quota scenarios of smoke-quota.ps1, the action scenarios of smoke-actions.ps1 and the
-# marker scenarios of smoke-markers.ps1, and a second boot with a broken config file.
+# Then the quota scenarios of smoke-quota.ps1, the action scenarios of smoke-actions.ps1, the
+# removal scenarios of smoke-removals.ps1 and the marker scenarios of smoke-markers.ps1, and a
+# second boot with a broken config file.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 
 . (Join-Path $PSScriptRoot 'smoke-quota.ps1')
 . (Join-Path $PSScriptRoot 'smoke-actions.ps1')
+. (Join-Path $PSScriptRoot 'smoke-removals.ps1')
 . (Join-Path $PSScriptRoot 'smoke-markers.ps1')
 
 function Get-SmokeServerProperties {
@@ -212,7 +214,8 @@ function Invoke-SmokeScenarios {
     param([string]$JavaExe, [string[]]$LaunchArgs)
 
     $traceArgs = @("-D$($modProps['mod_id']).hookTrace=true") + $LaunchArgs
-    Invoke-Server -JavaExe $JavaExe -LaunchArgs $traceArgs -Boot 'boot 1: command, join, hooks and quotas' -WhileRunning {
+    Invoke-Server -JavaExe $JavaExe -LaunchArgs $traceArgs -Boot 'boot 1: command, join, hooks and quotas' `
+        -ExpectedModError 'could not break minecraft:water at minecraft:the_end ' -WhileRunning {
         $expected = [regex]::Escape("$($modProps['mod_name']) $($modProps['mod_version'])")
         Invoke-SmokeRcon -Command $modProps['mod_id'] -Pattern "^$expected$" | Out-Null
         Invoke-SmokeJoin -JavaExe $JavaExe
