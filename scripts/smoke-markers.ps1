@@ -28,7 +28,12 @@ function Get-SmokeMarkers {
 function Wait-SmokeMarkers {
     # Waits for the answer of show, then returns the markers: boxes first, the label last.
     param([string]$Answer, [int]$Offset, [int]$Box, [int]$Label, [int]$Boxes)
-    Wait-JoinBotLog -Name 'StaffBot' -Pattern ([regex]::Escape("chat: [Chunk Quota] $Answer"))
+    # The same answer may be earlier in the log: only the part after the offset counts.
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-JoinBotLog $serverDir 'StaffBot').Substring($Offset) -notmatch [regex]::Escape("chat: [Chunk Quota] $Answer")) {
+        if ((Get-Date) -gt $deadline) { throw "StaffBot got no '$Answer' after 30 s." }
+        Start-Sleep -Milliseconds 250
+    }
     $gotBoxes = Get-SmokeMarkers -Name 'StaffBot' -Offset $Offset -Type $Box
     $gotLabels = Get-SmokeMarkers -Name 'StaffBot' -Offset $Offset -Type $Label
     if ($gotBoxes.Count -ne $Boxes -or $gotLabels.Count -ne 1) {
