@@ -233,7 +233,12 @@ public final class QuotaCommands {
             context.getSource().sendFailure(Game.component(CommandLines.noIncident(id)));
             return 0;
         }
-        send(context, List.of(state.markers().show(state, player, incident)));
+        Markers.Answer answer = state.markers().show(state, player, incident);
+        if (!answer.shown()) {
+            context.getSource().sendFailure(Game.component(answer.line()));
+            return 0;
+        }
+        send(context, List.of(answer.line()));
         return 1;
     }
 

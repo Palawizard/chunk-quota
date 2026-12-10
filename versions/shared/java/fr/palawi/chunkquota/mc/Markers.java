@@ -49,15 +49,18 @@ final class Markers {
 
     private final MarkerSets<UUID> sets = new MarkerSets<>();
 
-    /** Sends the player the markers of the incident, replacing their previous set; the answer. */
-    AlertLine show(QuotaServer state, ServerPlayer player, Incident incident) {
+    /** The answer to {@code show}, and whether it sent markers. */
+    record Answer(AlertLine line, boolean shown) {}
+
+    /** Sends the player the markers of the incident, replacing their previous set. */
+    Answer show(QuotaServer state, ServerPlayer player, Incident incident) {
         ServerLevel level = player.serverLevel();
         if (!Game.dimensionId(level).equals(incident.dimension())) {
-            return MarkerLines.otherDimension(incident);
+            return new Answer(MarkerLines.otherDimension(incident), false);
         }
         int rule = state.config().rules().indexOf(incident.ruleName());
         if (rule < 0) {
-            return MarkerLines.ruleGone(incident);
+            return new Answer(MarkerLines.ruleGone(incident), false);
         }
         Rule current = state.config().rules().get(rule);
         DimensionCounts<BlockState, EntityType<?>> dimension = state.dimension(level);
@@ -68,12 +71,12 @@ final class Markers {
                 || !dimension.loaded(chunk)
                 || loaded == null
                 || (entities && !level.areEntitiesLoaded(chunk))) {
-            return MarkerLines.chunkNotLoaded(incident);
+            return new Answer(MarkerLines.chunkNotLoaded(incident), false);
         }
         List<Vec3> targets =
                 entities ? entityTargets(state, level, chunk, rule) : blockTargets(dimension, loaded, rule);
         if (targets.isEmpty()) {
-            return MarkerLines.nothingCounted(incident);
+            return new Answer(MarkerLines.nothingCounted(incident), false);
         }
         int max = state.config().markersMaxPerShow();
         List<Vec3> shown = targets.subList(0, Math.min(max, targets.size()));
@@ -91,7 +94,7 @@ final class Markers {
         remove(
                 player,
                 sets.replace(player.getUUID(), ids, player.server.getTickCount() + (long) seconds * TICKS_PER_SECOND));
-        return MarkerLines.shown(incident, shown.size(), targets.size(), seconds);
+        return new Answer(MarkerLines.shown(incident, shown.size(), targets.size(), seconds), true);
     }
 
     /** {@code show off}: removes the player's set from their client. */
