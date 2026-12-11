@@ -29,8 +29,7 @@ if (-not $SkipCore) {
     } catch {
         Add-Result -Band 'core' -Loader '-' -Status 'FAIL' -Detail $_.Exception.Message
     }
-    # The bands' own Spotless only sees the band folder: the code under versions/shared,
-    # versions/common-* and testmod/ is checked with the core's wrapper, as in CI.
+    # The code of the bands (versions/) and testmod/ is checked with the core's wrapper, as in CI.
     foreach ($folder in 'versions', 'testmod') {
         try {
             Invoke-Gradle -ProjectDirectory (Join-Path $ProjectRoot $core.path) -GradleJava $core.gradleJava -Arguments @('-p', (Join-Path $ProjectRoot $folder), 'spotlessCheck')

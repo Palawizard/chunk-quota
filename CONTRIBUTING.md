@@ -64,7 +64,7 @@ The scripts run on PowerShell 7 (`pwsh`, Windows, Linux or macOS) and on Windows
 ./scripts/check-commit-messages.ps1 -Range origin/dev..HEAD      commit messages of the branch
 ```
 
-Band ids and loaders are listed in `versions/version-matrix.json`. Server installs are cached in `build/prod-smoke`, and `prod-smoke-all.ps1` skips a JAR that already passed. To fix formatting, run `./gradlew spotlessApply` in `core/` or in a band folder, or `core/gradlew -p versions spotlessApply` for the code shared by the bands.
+Band ids and loaders are listed in `versions/version-matrix.json`. Server installs are cached in `build/prod-smoke`, and `prod-smoke-all.ps1` skips a JAR that already passed. To fix formatting, run `./gradlew spotlessApply` in `core/`, `core/gradlew -p versions spotlessApply` for the code of the bands, or `core/gradlew -p testmod spotlessApply` for the test tools.
 
 ## Code style
 
