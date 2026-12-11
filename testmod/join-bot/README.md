@@ -11,7 +11,7 @@ It logs one line for each of:
 
 Type, item and block state ids are protocol ids; the test mod (`/cqtest id`) gives them. These packets are decoded for protocol 767 (1.21.1) only.
 
-A system message asks it to act: `joinbot:use-item-below` uses the held item on the top of the block under it, `joinbot:use-item-on <x> <y> <z>` on the top of that block, and `joinbot:run <command>` runs the command as this player, with this player's permissions.
+A system message asks it to act: `joinbot:use-item-below` uses the held item on the top of the block under it, `joinbot:use-item-on <x> <y> <z>` on the top of that block, `joinbot:run <command>` runs the command as this player, with this player's permissions, and `joinbot:leave` makes it leave at once, as at the end of its stay.
 
 Build and run it with any JDK 17 or later:
 

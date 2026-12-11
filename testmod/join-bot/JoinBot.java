@@ -22,8 +22,8 @@ import java.util.zip.Inflater;
  * teleport and then every second, and logs what the smoke test checks: system messages and the
  * action bar with their click and hover events ({@link JoinBotText}), entities added and removed,
  * block and inventory slot updates ({@link JoinBotWorld}). A system message can ask it to use its
- * held item or to run a command as this player. It reports how the join ended and never ships in
- * a mod JAR.
+ * held item, to run a command as this player or to leave before the end of its stay. It reports
+ * how the join ended and never ships in a mod JAR.
  * Packet ids and layouts come from each version's decompiled sources and data reports (see
  * {@link JoinBotProfile}).
  *
@@ -41,6 +41,7 @@ public final class JoinBot {
     private static final String USE_ITEM_REQUEST = "joinbot:use-item-below";
     private static final String USE_ITEM_ON_REQUEST = "joinbot:use-item-on ";
     private static final String RUN_REQUEST = "joinbot:run ";
+    private static final String LEAVE_REQUEST = "joinbot:leave";
 
     private enum Phase {
         LOGIN,
@@ -61,6 +62,7 @@ public final class JoinBot {
     private int compressionThreshold = -1;
     private Phase phase = Phase.LOGIN;
     private boolean joined;
+    private boolean leaveRequested;
     private boolean loadedSent;
     private boolean positionKnown;
     private long lastMoveSent;
@@ -133,6 +135,10 @@ public final class JoinBot {
             sendHandshakeAndHello();
             while (true) {
                 long now = System.currentTimeMillis();
+                if (joined && leaveRequested) {
+                    log("left after staying until asked to leave");
+                    return EXIT_STAYED;
+                }
                 if (joined && now >= leaveAt) {
                     log("left after staying " + staySeconds + " s");
                     return EXIT_STAYED;
@@ -387,6 +393,8 @@ public final class JoinBot {
             useItemOn(Integer.parseInt(at[0]), Integer.parseInt(at[1]), Integer.parseInt(at[2]));
         } else if (text.startsWith(RUN_REQUEST)) {
             runCommand(text.substring(RUN_REQUEST.length()));
+        } else if (text.equals(LEAVE_REQUEST)) {
+            leaveRequested = true;
         }
     }
 

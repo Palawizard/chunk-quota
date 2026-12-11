@@ -145,7 +145,7 @@ function Invoke-SmokeHarness {
 
 function Invoke-SmokeJoin {
     # The client stands on a stone block high in the air, uses a spawn egg on it, then a stone
-    # block, and leaves by itself after its stay.
+    # block, and leaves by itself when asked to.
     param([string]$JavaExe)
     $settings = Get-MinecraftVersionSettings $band.compileTarget
     Install-JoinBotClasses -JavaExe $JavaExe -Destination (Join-Path $serverDir 'join-bot')
@@ -165,6 +165,7 @@ function Invoke-SmokeJoin {
         Invoke-SmokeRcon -Command 'tellraw SmokeBot "joinbot:use-item-below"' -Pattern '^$' | Out-Null
         Wait-SmokeHook 'block-item-place:player'
         Invoke-SmokeHarness -Name 'SmokeBot'
+        Invoke-SmokeRcon -Command 'tellraw SmokeBot "joinbot:leave"' -Pattern '^$' | Out-Null
         Assert-JoinBotLeft -Process $bot -WorkDir $serverDir -Name 'SmokeBot' -Seconds 60
         Wait-ServerLog -ServerDir $serverDir -Process $script:serverProcess -Pattern 'SmokeBot lost connection' -Seconds 30 -Offset $offset
         Write-Host '  a vanilla client without the mod joined, used items and left normally'
