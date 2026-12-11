@@ -21,22 +21,23 @@ function Add-Result {
     Write-ResultLine -Status $Status -Text "$Band / $Loader - $Detail"
 }
 
+$core = (Get-VersionMatrix).core
 if (-not $SkipCore) {
     try {
-        $core = (Get-VersionMatrix).core
         Invoke-Gradle -ProjectDirectory (Join-Path $ProjectRoot $core.path) -GradleJava $core.gradleJava -Arguments @('clean', 'build')
         Add-Result -Band 'core' -Loader '-' -Status 'PASS' -Detail 'unit tests and formatting'
     } catch {
         Add-Result -Band 'core' -Loader '-' -Status 'FAIL' -Detail $_.Exception.Message
     }
-    # The code of the bands (versions/) and testmod/ is checked with the core's wrapper, as in CI.
-    foreach ($folder in 'versions', 'testmod') {
-        try {
-            Invoke-Gradle -ProjectDirectory (Join-Path $ProjectRoot $core.path) -GradleJava $core.gradleJava -Arguments @('-p', (Join-Path $ProjectRoot $folder), 'spotlessCheck')
-            Add-Result -Band $folder -Loader '-' -Status 'PASS' -Detail 'formatting'
-        } catch {
-            Add-Result -Band $folder -Loader '-' -Status 'FAIL' -Detail $_.Exception.Message
-        }
+}
+# The code of the bands (versions/) and testmod/ is checked with the core's wrapper, as in CI, even
+# with -SkipCore: the bands have no formatting check of their own.
+foreach ($folder in 'versions', 'testmod') {
+    try {
+        Invoke-Gradle -ProjectDirectory (Join-Path $ProjectRoot $core.path) -GradleJava $core.gradleJava -Arguments @('-p', (Join-Path $ProjectRoot $folder), 'spotlessCheck')
+        Add-Result -Band $folder -Loader '-' -Status 'PASS' -Detail 'formatting'
+    } catch {
+        Add-Result -Band $folder -Loader '-' -Status 'FAIL' -Detail $_.Exception.Message
     }
 }
 
