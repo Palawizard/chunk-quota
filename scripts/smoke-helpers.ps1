@@ -213,9 +213,9 @@ function Start-JoinBotProcess {
 }
 
 function Assert-JoinBotLeft {
-    # The client leaves by itself after its stay. A kick is not used to end the join: when the
-    # server closes a connection with unread client packets, Windows can drop the disconnect
-    # packet before the client reads it.
+    # The client leaves by itself, when asked to or after its stay. A kick is not used to end the
+    # join: when the server closes a connection with unread client packets, Windows can drop the
+    # disconnect packet before the client reads it.
     param([System.Diagnostics.Process]$Process, [string]$WorkDir, [string]$Name, [int]$Seconds)
     if (-not $Process.WaitForExit($Seconds * 1000)) { throw "The join bot $Name did not leave within $Seconds s." }
     # The overload without a timeout also waits for the redirected output to be written.

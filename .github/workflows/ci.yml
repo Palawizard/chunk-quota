@@ -95,8 +95,8 @@ jobs:
         with:
           cache-provider: basic
 
-      # Gradle runs on the core's gradleJava from versions/version-matrix.json. The code shared by
-      # the bands and the test tools are formatted with the core's wrapper. A push to dev or main
+      # Gradle runs on the core's gradleJava from versions/version-matrix.json. The code of the
+      # bands (versions/) and the test tools are formatted with the core's wrapper. A push to dev or main
       # (after a merge) builds and checks formatting; the tests run on pull requests.
       - name: Build, check formatting and run tests
         env:
